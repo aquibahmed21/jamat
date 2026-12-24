@@ -99,14 +99,13 @@ test("service: create, edit, duplicate refused, validation refused, delete", asy
   assert.equal(await db.expenses.get("e1"), null);
 });
 
-test("service: needs an existing Jamaat; deleting is blocked while allocations exist", async () => {
+test("service: needs an existing Jamaat; deleting removes the record", async () => {
   const empty = createDb(new MemoryBackend());
   await assert.rejects(saveExpense(empty, f.expense(), true), (e) => e instanceof DbError && e.code === "notFound");
   const db = await seeded();
   await saveExpense(db, f.expense(), true);
-  await db.allocations.add(f.allocation());
-  await assert.rejects(deleteExpense(db, "e1"), (e) => e instanceof DbError && e.code === "inUse");
-  assert.ok(await db.expenses.get("e1"));
+  await deleteExpense(db, "e1");
+  assert.equal(await db.expenses.get("e1"), null);
 });
 
 test("service: refuses expenses that cannot be allocated", async () => {

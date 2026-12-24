@@ -97,13 +97,13 @@ test("every store round-trips its fixture", async () => {
   await db.jamaats.add(f.jamaat());
   await db.appointments.add(f.appointment());
   await db.expenses.add(f.expense());
-  await db.allocations.add(f.allocation());
+  await db.templates.add(f.template());
   await db.activities.add(f.activity());
   await db.places.add(f.place());
   await db.mulaqaat.add(f.mulaqaat());
   assert.equal((await db.expenses.get("e1"))!.amountPaise, 12345);
   assert.equal((await db.places.get("pl1"))!.latitude, 12.5);
-  assert.equal((await db.allocations.listBy("expenseId", "e1")).items.length, 1);
+  assert.equal((await db.templates.listBy("jamaatId", "j1")).items.length, 1);
   assert.equal((await db.expenses.listBy("date", f.T0)).items.length, 1);
 });
 

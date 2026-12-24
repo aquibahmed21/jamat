@@ -68,10 +68,10 @@ export function editor<T>(o: EditorOptions<T>): HTMLElement {
     ...Object.values(o.fields).map((x) => x.root),
     ...(o.extra ?? []),
     message.root,
-    el("div", { class: "actions" }, cancel, submit),
+    el("div", { class: "actions wide" }, cancel, submit),
   );
   const markDirty = () => setDirty(true);
   f.addEventListener("input", markDirty);
   f.addEventListener("change", markDirty);
-  return el("section", { class: "stack" }, el("h2", { text: o.title }), f);
+  return el("section", { class: "stack editor" }, el("h2", { text: o.title }), el("div", { class: "card" }, f));
 }

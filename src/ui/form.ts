@@ -61,7 +61,7 @@ function wrap(control: Control, id: string, opts: { label: string; required?: bo
     else control.removeAttribute("aria-describedby");
   };
   describe(false);
-  const root = el("div", { class: "field" }, label, control, hint, error);
+  const root = el("div", { class: control instanceof HTMLTextAreaElement ? "field wide" : "field" }, label, control, hint, error);
   return {
     root,
     input: control,
@@ -114,10 +114,10 @@ export function checkGroup(opts: { label: string; options: readonly Option[]; se
   const boxes = opts.options.map((o) => {
     const input = el("input", { attrs: { type: "checkbox", value: o.value } });
     input.checked = opts.selected?.includes(o.value) ?? false;
-    return { input, node: el("label", { class: "check" }, input, el("span", { text: o.label })) };
+    return { input, node: el("label", { class: "check" }, input, el("bdi", { text: o.label })) };
   });
   const error = messageBox(id);
-  const root = el("fieldset", { class: "field group" },
+  const root = el("fieldset", { class: "field group wide" },
     el("legend", { text: opts.label }),
     opts.hint ? el("div", { class: "hint", text: opts.hint }) : null,
     el("div", { class: "checks" }, ...boxes.map((b) => b.node)),

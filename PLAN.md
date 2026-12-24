@@ -8,5 +8,8 @@ The original Task 1 plan (assumptions, risks, architecture) was followed. Status
 | 15 | Implemented: `npm run audit:ui` reports 0 errors; fixes listed in the Task 15 report |
 | 16 | Implemented: see `docs/AUDIT.md` |
 | 17 | Final verification and deployment guide: see `README.md` |
+| 18-23 | Implemented: three languages with right-to-left, new design, per-day programme and templates, Ameer and visit follow-ups, statements, time away, integrity fixes (schema 4) |
+| 24 | Implemented: screens loaded on demand; measurements in `docs/PERF.md` (throttled desktop, no real phone) |
+| 25 | Partly done: pinned compiler and lockfile, checklist in `docs/RELEASE.md`. **Not committed, not deployed, live site not verified** |
 
 Architecture, commands and deployment steps are documented in `README.md`; audit findings and residual risks in `docs/AUDIT.md`.

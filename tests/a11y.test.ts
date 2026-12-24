@@ -73,3 +73,21 @@ test("dirty flag", () => {
   assert.equal(isDirty(), true);
   setDirty(false);
 });
+
+// Text on glass, measured against the worst thing that can scroll behind it. Blur only averages those colours, so a
+// solid patch of any of them is the worst case.
+test("glass surfaces keep text readable over any backdrop (both themes)", () => {
+  const alpha = (name: string) => Number(new RegExp(`--${name}: color-mix\\(in srgb, var\\(--surface\\) (\\d+)%`).exec(css)![1]) / 100;
+  const mix = (a: number[], b: number[], share: number) => a.map((v, i) => v * share + b[i]! * (1 - share));
+  for (const t of [light, dark]) {
+    for (const glass of ["glass", "glass-solid"]) {
+      for (const behind of ["bg", "surface", "primary", "text"]) {
+        const fill = mix(resolve(t, "surface"), resolve(t, behind), alpha(glass));
+        for (const fg of ["text", "muted", "primary", "danger"]) {
+          const r = ratio(resolve(t, fg), fill);
+          assert.ok(r >= 4.5, `${fg} on ${glass} over ${behind}: ${r.toFixed(2)}:1`);
+        }
+      }
+    }
+  }
+});

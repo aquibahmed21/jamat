@@ -7,7 +7,7 @@ type Fn = (i: unknown) => v.Result<unknown>;
 const fixtures: [string, Fn, () => object][] = [
   ["jamaat", v.validateJamaat, f.jamaat], ["member", v.validateMember, f.member],
   ["appointment", v.validateAppointment, f.appointment], ["expense", v.validateExpense, f.expense],
-  ["allocation", v.validateAllocation, f.allocation], ["activity", v.validateActivity, f.activity],
+  ["activity", v.validateActivity, f.activity],
   ["place", v.validatePlace, f.place], ["mulaqaat", v.validateMulaqaat, f.mulaqaat],
 ];
 
@@ -97,12 +97,6 @@ test("participant lists: ids only, no duplicates", () => {
   assert.deepEqual(codes(v.validateExpense, { ...f.expense(), participantIds: ["m1", "m1"] }), ["participantIds:duplicate"]);
   assert.deepEqual(codes(v.validateExpense, { ...f.expense(), participantIds: ["<b>"] }), ["participantIds:invalidId"]);
   assert.deepEqual(codes(v.validateExpense, { ...f.expense(), participantIds: "m1" }), ["participantIds:invalidType"]);
-});
-
-test("allocation amount may be zero but not negative or fractional", () => {
-  assert.ok(v.validateAllocation({ ...f.allocation(), amountPaise: 0 }).ok);
-  assert.deepEqual(codes(v.validateAllocation, { ...f.allocation(), amountPaise: -1 }), ["amountPaise:outOfRange"]);
-  assert.deepEqual(codes(v.validateAllocation, { ...f.allocation(), amountPaise: 0.5 }), ["amountPaise:invalidType"]);
 });
 
 test("activity times: minutes of day, end after start", () => {

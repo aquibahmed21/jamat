@@ -1,5 +1,5 @@
 // Compiles TypeScript and assembles dist/: static files, web manifest, service worker with its precache list.
-// Uses the `tsc` on PATH. Everything in dist/ uses relative URLs so it works under any base path (e.g. /jamat/).
+// Uses the pinned `tsc` from node_modules (`npm ci`, then `npm run build`). Everything in dist/ uses relative URLs so it works under any base path (e.g. /jamat/).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -22,8 +22,8 @@ const manifest = {
   start_url: "./",
   scope: "./",
   display: "standalone",
-  background_color: "#f6f8f7",
-  theme_color: "#0f6b4f",
+  background_color: "#eef3f1",
+  theme_color: "#0b5c44",
   icons: [
     { src: "icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
     { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

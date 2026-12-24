@@ -6,7 +6,7 @@ import {
 } from "../../model/types.ts";
 import { newId } from "../../model/id.ts";
 import { isTransfer } from "../../domain/expenses.ts";
-import { formatPaise, paiseToInput, parseRupees } from "../../domain/money.ts";
+import { paiseToInput, parseRupees } from "../../domain/money.ts";
 import { button } from "../../ui/button.ts";
 import { formatDateTime, fromInputValue, toInputValue } from "../../ui/datetime.ts";
 import { alertDialog, confirmDialog } from "../../ui/dialog.ts";
@@ -18,14 +18,15 @@ import { timeList } from "../../ui/timelist.ts";
 import { allocateExpense, isAllocatable, type AllocationResult } from "../../domain/allocation.ts";
 import { emptyState } from "../../ui/states.ts";
 import { listMembers, loadJamaat } from "../members/service.ts";
-import type { ViewContext } from "../members/view.ts";
+import type { ViewContext } from "../context.ts";
+import { actionButton, addButton, backButton, badge, bdi, list as listOf, meta, notFound, onAction, pageHead, row as rowOf, rowActions, cell } from "../../ui/page.ts";
+import { joinDot, joinList, money } from "../../utils/format.ts";
 import { advanceRemaining, computeBalances, FUND, findProblems, reimbursable, reimbursementRemaining } from "../../domain/ledger.ts";
 import { deleteExpense, loadAudit, saveExpense } from "./service.ts";
 import { notify } from "../../ui/toast.ts";
 import { finishTable } from "../../ui/table.ts";
 
 const LIST = "#/expenses";
-const money = (paise: number) => formatPaise(paise, gt().currencySymbol);
 
 export async function renderExpenses(ctx: ViewContext): Promise<HTMLElement> {
   const t = gt().expenses;
@@ -42,13 +43,12 @@ export async function renderExpenses(ctx: ViewContext): Promise<HTMLElement> {
   ]);
   const [section, id] = ctx.rest;
   const current = expenses.items.find((e) => e.id === id) ?? null;
-  const missing = () => emptyState(gt().states.notFound, gt().states.notFoundHint, "warning");
   if (section === "balances") return balances(ctx, members.items, expenses.items);
   if (section === "history") return history(ctx, db, expenses.items);
   if (section === "new") return expenseForm(ctx, db, jamaat, members.items, expenses.items, null);
-  if (section === "edit") return current ? expenseForm(ctx, db, jamaat, members.items, expenses.items, current) : missing();
+  if (section === "edit") return current ? expenseForm(ctx, db, jamaat, members.items, expenses.items, current) : notFound();
   if (section === "view") {
-    return current ? detail(ctx, db, members.items, expenses.items, current, (await loadAudit(db, current.id)).items) : missing();
+    return current ? detail(ctx, db, members.items, expenses.items, current, (await loadAudit(db, current.id)).items) : notFound();
   }
   return list(ctx, db, members.items, expenses.items);
 }
@@ -82,36 +82,29 @@ function list(ctx: ViewContext, db: Db, members: Member[], expenses: Expense[]):
   const t = gt().expenses;
   const c = gt().common;
   const sorted = [...expenses].sort((a, b) => b.date - a.date || (a.id < b.id ? -1 : 1));
-  const row = (e: Expense) =>
-    el("li", { class: "row" },
-      el("div", { class: "row-main" },
-        el("a", { class: "row-title", text: e.description, attrs: { href: `${LIST}/view/${e.id}` } }),
-        el("div", { class: "badges" }, el("span", { class: "badge badge-muted", text: t.categories[e.category] })),
-        el("div", { class: "muted small", text: `${formatDateTime(e.date)} · ${payerName(e, members)}` }),
-      ),
-      el("div", { class: "row-end" },
-        el("strong", { class: "amount", text: money(e.amountPaise) }),
-        el("div", { class: "row-actions" },
-          button({ label: `${c.edit}: ${e.description}`, icon: "edit", iconOnly: true, onClick: () => ctx.go(`${LIST}/edit/${e.id}`) }),
-          button({
-            label: `${c.delete}: ${e.description}`, icon: "delete", iconOnly: true,
-            onClick: async () => { if (await confirmRemove(db, e)) ctx.refresh(); },
-          }),
-        ),
-      ),
-    );
+  const item = (e: Expense) => rowOf(e.id, [
+    el("a", { class: "row-title", attrs: { href: `${LIST}/view/${e.id}` } }, bdi(e.description)),
+    el("div", { class: "badges" }, badge(t.categories[e.category], "muted")),
+    meta(joinDot(formatDateTime(e.date), payerName(e, members))),
+  ], el("div", { class: "row-end" },
+    el("strong", { class: "amount", text: money(e.amountPaise) }),
+    rowActions(
+      actionButton("edit", { label: `${c.edit}: ${e.description}`, icon: "edit" }),
+      actionButton("delete", { label: `${c.delete}: ${e.description}`, icon: "delete" }),
+    ),
+  ));
   return el("div", { class: "stack" },
-    el("div", { class: "toolbar" },
-      el("h2", { text: t.title }),
-      el("div", { class: "actions" },
-        button({ label: gt().ledger.balances, onClick: () => ctx.go(`${LIST}/balances`) }),
-        button({ label: gt().ledger.history, onClick: () => ctx.go(`${LIST}/history`) }),
-        button({ label: t.add, icon: "plus", variant: "primary", onClick: () => ctx.go(`${LIST}/new`) }),
-      ),
+    pageHead(t.title, null,
+      button({ label: gt().ledger.balances, icon: "wallet", onClick: () => ctx.go(`${LIST}/balances`) }),
+      button({ label: gt().ledger.history, icon: "history", onClick: () => ctx.go(`${LIST}/history`) }),
+      addButton(t.add, () => ctx.go(`${LIST}/new`)),
     ),
     sorted.length === 0
       ? emptyState(t.emptyTitle, t.emptyHint, "expenses")
-      : el("ul", { class: "list" }, ...sorted.map(row)),
+      : onAction(listOf(sorted.map(item), "cards"), {
+          edit: (id) => ctx.go(`${LIST}/edit/${id}`),
+          delete: async (id) => { if (await confirmRemove(db, expenses.find((e) => e.id === id)!)) ctx.refresh(); },
+        }),
   );
 }
 
@@ -133,20 +126,19 @@ function detail(ctx: ViewContext, db: Db, members: Member[], all: Expense[], e: 
   if (e.treatKind) rows.push([t.treatKind, t.treatKinds[e.treatKind]]);
   if (e.vehicle) rows.push([t.vehicle, t.vehicles[e.vehicle]]);
   if (e.transportCost) rows.push([t.transportCost, t.transportCosts[e.transportCost]]);
-  if (e.participantIds.length > 0) rows.push([t.participants, e.participantIds.map(name).join(", ")]);
+  if (e.participantIds.length > 0) rows.push([t.participants, joinList(e.participantIds.map(name))]);
   const lg = gt().ledger;
   const linked = e.linkedExpenseId ? all.find((x) => x.id === e.linkedExpenseId) : undefined;
   const status = progress(e, all, members);
 
   return el("div", { class: "stack" },
-    el("h2", { text: e.description }),
-    el("dl", { class: "details" }, ...rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])),
-    linked ? el("p", {}, el("span", { class: "muted", text: `${lg.linkedTo}: ` }), el("a", { text: linked.description, attrs: { href: `${LIST}/view/${linked.id}` } })) : null,
+    pageHead(e.description, money(e.amountPaise), backButton(t.back, () => ctx.go(LIST))),
+    el("dl", { class: "card details" }, ...rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", {}, bdi(v))])),
+    linked ? el("p", {}, el("a", { text: fmt(c.labeled, { label: lg.linkedTo, value: linked.description }), attrs: { href: `${LIST}/view/${linked.id}` } })) : null,
     status ? el("p", {}, el("strong", { text: status })) : null,
     isAllocatable(e.category) ? breakdown(e, members) : null,
     auditList(log),
     el("div", { class: "actions" },
-      button({ label: t.back, onClick: () => ctx.go(LIST) }),
       button({ label: c.edit, icon: "edit", onClick: () => ctx.go(`${LIST}/edit/${e.id}`) }),
       button({
         label: c.delete, icon: "delete", variant: "danger",
@@ -220,7 +212,7 @@ function expenseForm(ctx: ViewContext, db: Db, jamaat: Jamaat, members: Member[]
     if (label) label.textContent = `${cat === "refund" ? lg.linkRefund : lg.linkReimbursement} (${gt().common.required})`;
     setOptions(fields.linkedExpenseId.input, [
       { value: "", label: lg.linkNone },
-      ...linkChoices(cat).map((c) => ({ value: c.rec.id, label: `${c.rec.description} · ${money(c.left)} ${lg.remaining}` })),
+      ...linkChoices(cat).map((c) => ({ value: c.rec.id, label: joinDot(c.rec.description, `${money(c.left)} ${lg.remaining}`) })),
     ], fields.linkedExpenseId.input.value || current?.linkedExpenseId || "");
   };
   const onLink = () => {
@@ -289,7 +281,13 @@ function expenseForm(ctx: ViewContext, db: Db, jamaat: Jamaat, members: Member[]
       periodTo: shown(fields.periodTo) ? fromInputValue(fields.periodTo.input.value) : null,
       createdAt, updatedAt: Math.max(createdAt, Date.now()),
     }),
-    save: (input) => saveExpense(db, input, current === null, current?.updatedAt),
+    save: async (input) => {
+      const result = await saveExpense(db, input, current === null, current?.updatedAt);
+      if (result.ok || !result.issues.every((i) => i.code === "possibleDuplicate")) return result;
+      // A look-alike is allowed once the user says it really is a second payment.
+      const ok = await confirmDialog({ title: t.similarTitle, message: t.similarText, confirmLabel: t.saveAnyway });
+      return ok ? saveExpense(db, input, true, undefined, true) : result;
+    },
   });
 }
 
@@ -307,22 +305,21 @@ function breakdown(e: Expense, members: readonly Member[]): HTMLElement {
     return el("section", { class: "stack" }, head, el("p", { class: "error-text", text: allocationError(result, members), attrs: { role: "alert" } }));
   }
   const name = (id: string | null) => (id === null ? t.fund : members.find((m) => m.id === id)?.name ?? "");
-  const cell = (tag: "th" | "td", text: string, cls = "") => el(tag, { text, class: cls });
   const table = el("table", { class: "table" },
     el("thead", {}, el("tr", {},
       cell("th", t.beneficiary), cell("th", t.owes), cell("th", t.bears), cell("th", t.amount, "num"), cell("th", t.calculation),
     )),
     el("tbody", {}, ...result.rows.map((r) => el("tr", {},
       cell("td", name(r.beneficiaryId)), cell("td", name(r.owedById)), cell("td", name(r.bearerId)),
-      cell("td", money(r.amountPaise), "num"), cell("td", r.basis, "mono"),
+      cell("td", money(r.amountPaise), "num"), el("td", { class: "mono", text: r.basis, attrs: { dir: "ltr" } }),
     ))),
     el("tfoot", {}, el("tr", {}, cell("th", t.total), cell("td", ""), cell("td", ""), cell("td", money(result.totalPaise), "num"), cell("td", ""))),
   );
   finishTable(table, t.title);
   return el("section", { class: "stack" },
     head,
-    el("p", { class: "muted small", text: `${t.method[result.method]} · ${t.paidBy}: ${name(result.payerId)}` }),
-    el("div", { class: "scroll" }, table),
+    el("p", { class: "muted small", text: joinDot(t.method[result.method], fmt(gt().common.labeled, { label: t.paidBy, value: name(result.payerId) })) }),
+    el("div", { class: "card scroll" }, table),
     el("p", { class: "muted small", text: t.rule }),
   );
 }
@@ -332,7 +329,7 @@ function progress(e: Expense, all: Expense[], members: Member[]): string | null 
   const lg = gt().ledger;
   const label = (done: number, total: number, tpl: string) => {
     const state = done === 0 ? lg.statusOpen : done >= total ? lg.statusClosed : lg.statusPartial;
-    return `${fmt(tpl, { done: money(done), total: money(total) })} · ${state}`;
+    return joinDot(fmt(tpl, { done: money(done), total: money(total) }), state);
   };
   if (e.category === "advance") return label(e.amountPaise - advanceRemaining(e, all), e.amountPaise, lg.refunded);
   const cap = reimbursable(e, members);
@@ -360,25 +357,23 @@ function balances(ctx: ViewContext, members: Member[], expenses: Expense[]): HTM
   const lg = gt().ledger;
   const bal = computeBalances(expenses, members);
   const problems = findProblems(expenses, members);
-  const cell = (tag: "th" | "td", text: string, cls = "") => el(tag, { text, class: cls });
   const state = (n: number) => (n > 0 ? lg.owed : n < 0 ? lg.owes : lg.settled);
-  const row = (name: string, n: number) =>
-    el("tr", {}, cell("td", name), cell("td", money(n), "num"), cell("td", state(n)));
+  const line = (who: Node, n: number) => el("tr", {}, el("td", {}, who), cell("td", money(n), "num"), cell("td", state(n)));
   const total = [...bal.values()].reduce((a, b) => a + b, 0);
-  const rows = [...members.map((m) => row(m.name, bal.get(m.id) ?? 0)), row(lg.fund, bal.get(FUND) ?? 0)];
+  const rows = [
+    ...members.map((m) => line(el("a", { attrs: { href: `#/members/statement/${m.id}` } }, bdi(m.name)), bal.get(m.id) ?? 0)),
+    line(el("span", { text: lg.fund }), bal.get(FUND) ?? 0),
+  ];
   const table = finishTable(el("table", { class: "table" },
     el("thead", {}, el("tr", {}, cell("th", lg.member), cell("th", lg.balance, "num"), cell("th", lg.status))),
     el("tbody", {}, ...rows),
     el("tfoot", {}, el("tr", {}, cell("th", lg.total), cell("td", money(total), "num"), cell("td", ""))),
   ), lg.balances);
   return el("div", { class: "stack" },
-    el("div", { class: "toolbar" },
-      el("h2", { text: lg.balances }),
-      button({ label: gt().expenses.back, onClick: () => ctx.go(LIST) }),
-    ),
+    pageHead(lg.balances, null, backButton(gt().expenses.back, () => ctx.go(LIST))),
     members.length === 0
       ? emptyState(lg.noMembers, undefined, "members")
-      : el("div", { class: "scroll" }, table),
+      : el("div", { class: "card scroll" }, table),
     total === 0 ? el("p", { class: "muted small", text: lg.reconciled }) : null,
     problems.length > 0
       ? el("p", { class: "error-text", text: fmt(lg.problems, { n: new Set(problems.map((p) => p.expenseId)).size }), attrs: { role: "status" } })
@@ -390,29 +385,21 @@ async function history(ctx: ViewContext, db: Db, expenses: Expense[]): Promise<H
   const lg = gt().ledger;
   const log = await loadAudit(db);
   const exists = new Set(expenses.map((e) => e.id));
-  const row = (a: AuditEntry) => {
+  const item = (a: AuditEntry) => {
     const snap = (a.after ?? a.before) as unknown as Expense;
     const title = el(exists.has(a.entityId) ? "a" : "span", {
-      class: "row-title", text: snap.description,
-      attrs: exists.has(a.entityId) ? { href: `${LIST}/view/${a.entityId}` } : {},
-    });
-    return el("li", { class: "row" },
-      el("div", { class: "row-main" },
-        title,
-        el("div", { class: "badges" },
-          el("span", { class: `badge ${a.action === "delete" ? "badge-warn" : "badge-ok"}`, text: actionLabel(a.action) }),
-          el("span", { class: "badge badge-muted", text: gt().expenses.categories[snap.category] }),
-        ),
-        el("div", { class: "muted small", text: formatDateTime(a.at) }),
-      ),
-      el("strong", { class: "amount", text: money(snap.amountPaise) }),
-    );
+      class: "row-title", attrs: exists.has(a.entityId) ? { href: `${LIST}/view/${a.entityId}` } : {},
+    }, bdi(snap.description));
+    return rowOf(a.entityId, [
+      title,
+      el("div", { class: "badges" },
+        badge(actionLabel(a.action), a.action === "delete" ? "warn" : "ok"),
+        badge(gt().expenses.categories[snap.category], "muted")),
+      meta(formatDateTime(a.at)),
+    ], el("strong", { class: "amount", text: money(snap.amountPaise) }));
   };
   return el("div", { class: "stack" },
-    el("div", { class: "toolbar" },
-      el("h2", { text: lg.historyTitle }),
-      button({ label: gt().expenses.back, onClick: () => ctx.go(LIST) }),
-    ),
-    log.items.length === 0 ? emptyState(lg.noHistory, undefined, "info") : el("ul", { class: "list" }, ...log.items.map(row)),
+    pageHead(lg.historyTitle, null, backButton(gt().expenses.back, () => ctx.go(LIST))),
+    log.items.length === 0 ? emptyState(lg.noHistory, undefined, "info") : listOf(log.items.map(item)),
   );
 }

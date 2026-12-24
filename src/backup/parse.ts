@@ -1,8 +1,9 @@
 import { STORE_NAMES, type StoreName } from "../db/index.ts";
 import { DB_VERSION } from "../db/migrations.ts";
+import { upgradeData, type RawData } from "../db/upgrade.ts";
 import {
-  validateActivity, validateAllocation, validateAppointment, validateAudit, validateExpense, validateJamaat,
-  validateMember, validateMulaqaat, validatePlace, type Result, type ValidationCode,
+  validateActivity, validateAppointment, validateAudit, validateExpense, validateJamaat,
+  validateMember, validateMulaqaat, validatePlace, validateTemplate, type Result, type ValidationCode,
 } from "../model/validate.ts";
 import { BACKUP_APP, BACKUP_FORMAT, MAX_BACKUP_CHARS, MAX_RECORDS } from "./format.ts";
 import { consistencyKeys } from "./consistency.ts";
@@ -14,7 +15,7 @@ export const BACKUP_ERROR_CODES = [
 ] as const;
 export type BackupErrorCode = (typeof BACKUP_ERROR_CODES)[number];
 
-export const BACKUP_WARNING_CODES = ["olderSchema", "inconsistent", "empty"] as const;
+export const BACKUP_WARNING_CODES = ["olderSchema", "allocationsIgnored", "inconsistent", "empty"] as const;
 export type BackupWarningCode = (typeof BACKUP_WARNING_CODES)[number];
 
 export interface BackupIssue {
@@ -47,7 +48,7 @@ const MAX_ISSUES = 25;
 
 const VALIDATORS: { [K in StoreName]: (input: unknown) => Result<Records[K][number]> } = {
   jamaats: validateJamaat, members: validateMember, places: validatePlace, appointments: validateAppointment,
-  expenses: validateExpense, allocations: validateAllocation, activities: validateActivity,
+  expenses: validateExpense, activities: validateActivity, templates: validateTemplate,
   mulaqaat: validateMulaqaat, audit: validateAudit,
 };
 
@@ -84,7 +85,8 @@ export function parseBackup(text: string): ParseResult {
   const exportedAt = raw.exportedAt;
   if (typeof exportedAt !== "number" || !Number.isSafeInteger(exportedAt) || exportedAt < 0) { add({ code: "notBackup" }); return fail(); }
 
-  const data = raw.data;
+  // Old files may carry the retired `allocations` section: splits are always derived, so it is ignored.
+  const { allocations, ...data } = raw.data;
   for (const key of Object.keys(data)) {
     if (!(STORE_NAMES as readonly string[]).includes(key)) add({ code: "unknownStore", store: key });
   }
@@ -98,10 +100,13 @@ export function parseBackup(text: string): ParseResult {
   if (total > MAX_RECORDS) add({ code: "tooManyRecords" });
   if (issues.length > 0) return fail();
 
+  // Older files are brought to the current record shape before validation, exactly like the database migration.
+  const upgraded = schema < DB_VERSION ? upgradeData(data as RawData, schema) : (data as RawData);
+
   // Per-record validation and unique ids.
   const records = emptyRecords();
   for (const name of STORE_NAMES) {
-    const section = (data[name] ?? []) as unknown[];
+    const section = (upgraded[name] ?? []) as unknown[];
     const seen = new Set<string>();
     section.forEach((item, index) => {
       const r = VALIDATORS[name](item);
@@ -137,15 +142,13 @@ export function parseBackup(text: string): ParseResult {
     need("expenses", e.id, "linkedExpenseId", sets.expenses, e.linkedExpenseId);
     for (const p of e.participantIds) need("expenses", e.id, "participantIds", sets.members, p);
   }
-  for (const a of records.allocations) {
-    need("allocations", a.id, "expenseId", sets.expenses, a.expenseId);
-    need("allocations", a.id, "beneficiaryId", sets.members, a.beneficiaryId);
-    need("allocations", a.id, "owedById", sets.members, a.owedById);
-    need("allocations", a.id, "bearerId", sets.members, a.bearerId);
-  }
   for (const a of records.activities) {
     need("activities", a.id, "jamaatId", sets.jamaats, a.jamaatId);
     for (const p of a.responsibleIds) need("activities", a.id, "responsibleIds", sets.members, p);
+  }
+  for (const t of records.templates) {
+    need("templates", t.id, "jamaatId", sets.jamaats, t.jamaatId);
+    for (const i of t.items) for (const p of i.responsibleIds) need("templates", t.id, "responsibleIds", sets.members, p);
   }
   for (const m of records.mulaqaat) {
     need("mulaqaat", m.id, "jamaatId", sets.jamaats, m.jamaatId);
@@ -157,6 +160,7 @@ export function parseBackup(text: string): ParseResult {
   const counts = countRecords(records);
   const warnings: BackupWarning[] = [];
   if (schema < DB_VERSION) warnings.push({ code: "olderSchema" });
+  if (Array.isArray(allocations) && allocations.length > 0) warnings.push({ code: "allocationsIgnored", count: allocations.length });
   if (STORE_NAMES.every((s) => counts[s] === 0)) warnings.push({ code: "empty" });
   const problems = consistencyKeys(records).size;
   if (problems > 0) warnings.push({ code: "inconsistent", count: problems });

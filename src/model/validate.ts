@@ -1,9 +1,10 @@
 import {
   APPOINTMENT_KINDS, AUDIT_ACTIONS, EXPENSE_CATEGORIES, FOOD_BASES, MAX_AMOUNT_PAISE, PAYMENT_SOURCES, PLACE_TYPES,
-  TRANSFER_CATEGORIES, TRANSPORT_COSTS, TREAT_KINDS, VEHICLE_TYPES,
-  type Allocation, type AmeerAppointment, type AuditEntry, type Expense, type Jamaat, type Member, type Mulaqaat,
-  type Place, type ProgrammeActivity, type Stamps,
+  TRANSFER_CATEGORIES, TRANSPORT_COSTS, TREAT_KINDS, VEHICLE_TYPES, VISIT_STATUSES,
+  type Absence, type AmeerAppointment, type AuditEntry, type Expense, type Jamaat, type Member, type Mulaqaat,
+  type Place, type ProgrammeActivity, type ProgrammeTemplate, type Stamps, type TemplateItem,
 } from "./types.ts";
+import { normalizeDigits } from "./digits.ts";
 
 export const VALIDATION_CODES = [
   "notObject", "required", "invalidType", "tooLong", "outOfRange",
@@ -11,7 +12,7 @@ export const VALIDATION_CODES = [
   "beforeJamaatStart", "afterJamaatEnd", "duplicateName", "conflictsWithMembers",
   "notAMember", "overlap", "duplicateExpense", "samePartyTransfer", "notEligible",
   "linkInvalid", "overRefund", "overReimburse", "overSettle", "ledgerConflict", "duplicatePlace",
-  "conflictsWithRecords",
+  "conflictsWithRecords", "possibleDuplicate", "invalidDate",
 ] as const;
 export type ValidationCode = (typeof VALIDATION_CODES)[number];
 
@@ -25,6 +26,14 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const PHONE_RE = /^[+()\-\s\d]{5,20}$/;
 const MAX_TS = 8.64e15; // JS Date limit
 const MAX_MIN = 24 * 60 - 1;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real calendar day written as "YYYY-MM-DD". */
+function isDay(v: unknown): v is string {
+  if (typeof v !== "string" || !DAY_RE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
+}
 
 /** Collects issues while reading fields; invalid fields fall back to a neutral value. */
 class Reader {
@@ -70,7 +79,7 @@ class Reader {
   }
 
   phone(key: string): string {
-    const t = this.text(key, 20);
+    const t = normalizeDigits(this.text(key, 20));
     if (t !== "" && !PHONE_RE.test(t)) this.fail(key, "invalidPhone");
     return t;
   }
@@ -149,6 +158,29 @@ class Reader {
     return out.sort((a, b) => a - b);
   }
 
+  day(key: string): string {
+    const v = this.raw(key);
+    if (v === null) { this.fail(key, "required"); return ""; }
+    if (!isDay(v)) { this.fail(key, "invalidDate"); return ""; }
+    return v;
+  }
+
+  /** Absences, returned ascending. Missing means none. */
+  absences(key: string): Absence[] {
+    const v = this.raw(key);
+    if (v === null) return [];
+    if (!Array.isArray(v) || v.length > 200) { this.fail(key, "invalidType"); return []; }
+    const out: Absence[] = [];
+    for (const item of v) {
+      const a = item as { from?: unknown; to?: unknown } | null;
+      const ok = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= MAX_TS;
+      if (!a || !ok(a.from) || !ok(a.to)) { this.fail(key, "invalidType"); return []; }
+      if (a.to <= a.from) { this.fail(key, "invalidOrder"); return []; }
+      out.push({ from: a.from, to: a.to });
+    }
+    return out.sort((a, b) => a.from - b.from);
+  }
+
   stamps(): Stamps {
     const createdAt = this.ts("createdAt");
     const updatedAt = this.ts("updatedAt");
@@ -192,11 +224,19 @@ export function validateMember(input: unknown): Result<Member> {
     phone: r.phone("phone"),
     joinAt: r.ts("joinAt"),
     leaveAt: r.optTs("leaveAt"),
+    absences: r.absences("absences"),
     notes: r.text("notes", 1000),
     ...r.stamps(),
   };
   r.cross(() => {
     if (v.leaveAt !== null && v.leaveAt <= v.joinAt) r.fail("leaveAt", "invalidOrder");
+    // Each absence starts after joining, ends by leaving, and never overlaps the previous one (touching is fine).
+    let free = v.joinAt;
+    for (const a of v.absences) {
+      if (a.from < free) r.fail("absences", "overlap");
+      else if (v.leaveAt !== null && a.to > v.leaveAt) r.fail("absences", "outOfRange");
+      free = a.to;
+    }
   });
   return r.done(v);
 }
@@ -210,6 +250,7 @@ export function validateAppointment(input: unknown): Result<AmeerAppointment> {
     kind: r.oneOf("kind", APPOINTMENT_KINDS),
     startAt: r.ts("startAt"),
     endAt: r.optTs("endAt"),
+    reason: r.text("reason", 300),
     ...r.stamps(),
   };
   r.cross(() => {
@@ -278,26 +319,12 @@ export function validateExpense(input: unknown): Result<Expense> {
   return r.done(v);
 }
 
-export function validateAllocation(input: unknown): Result<Allocation> {
-  const r = new Reader(input);
-  const v: Allocation = {
-    id: r.id("id"),
-    expenseId: r.id("expenseId"),
-    beneficiaryId: r.id("beneficiaryId"),
-    owedById: r.id("owedById"),
-    bearerId: r.optId("bearerId"),
-    amountPaise: r.int("amountPaise", 0, Number.MAX_SAFE_INTEGER),
-    basis: r.text("basis", 300),
-    ...r.stamps(),
-  };
-  return r.done(v);
-}
-
 export function validateActivity(input: unknown): Result<ProgrammeActivity> {
   const r = new Reader(input);
   const v: ProgrammeActivity = {
     id: r.id("id"),
     jamaatId: r.id("jamaatId"),
+    date: r.day("date"),
     title: r.text("title", 100, true),
     startMin: r.int("startMin", 0, MAX_MIN),
     endMin: r.optInt("endMin", 0, MAX_MIN),
@@ -310,6 +337,44 @@ export function validateActivity(input: unknown): Result<ProgrammeActivity> {
   r.cross(() => {
     if (v.endMin !== null && v.endMin <= v.startMin) r.fail("endMin", "invalidOrder");
   });
+  return r.done(v);
+}
+
+function templateItem(input: unknown): Result<TemplateItem> {
+  const r = new Reader(input);
+  const v: TemplateItem = {
+    title: r.text("title", 100, true),
+    startMin: r.int("startMin", 0, MAX_MIN),
+    endMin: r.optInt("endMin", 0, MAX_MIN),
+    location: r.text("location", 100),
+    responsibleIds: r.idList("responsibleIds"),
+    notes: r.text("notes", 1000),
+  };
+  r.cross(() => {
+    if (v.endMin !== null && v.endMin <= v.startMin) r.fail("endMin", "invalidOrder");
+  });
+  return r.done(v);
+}
+
+export function validateTemplate(input: unknown): Result<ProgrammeTemplate> {
+  const r = new Reader(input);
+  const raw = (input as { items?: unknown } | null)?.items;
+  const items: TemplateItem[] = [];
+  const v: ProgrammeTemplate = {
+    id: r.id("id"),
+    jamaatId: r.id("jamaatId"),
+    name: r.text("name", 100, true),
+    items,
+    ...r.stamps(),
+  };
+  if (!Array.isArray(raw) || raw.length > 200) r.fail("items", "invalidType");
+  else {
+    for (const item of raw) {
+      const res = templateItem(item);
+      if (res.ok) items.push(res.value);
+      else for (const i of res.issues) r.fail("items", i.code);
+    }
+  }
   return r.done(v);
 }
 
@@ -347,6 +412,9 @@ export function validateMulaqaat(input: unknown): Result<Mulaqaat> {
     at: r.ts("at"),
     personIds: r.idList("personIds"),
     notes: r.text("notes", 1000),
+    status: r.oneOf("status", VISIT_STATUSES),
+    followUpAt: r.optTs("followUpAt"),
+    followUpNote: r.text("followUpNote", 500),
     ...r.stamps(),
   };
   return r.done(v);

@@ -38,10 +38,19 @@ the app is "secure" or "production-ready" beyond the verification listed.
 
 - Data is only on the device; losing browser data loses the app's data unless a backup exists.
 - The backup file is plain text (names, phone numbers). Encryption is not implemented.
-- Records created before "everyone present" was stored still resolve dynamically (legacy; no migration was written).
-- The optimistic-concurrency check and the write are separate steps for non-expense records (a race between two tabs within the same
-  few milliseconds is theoretically possible); expense writes are atomic with their history entry.
 - Clickjacking protection (`frame-ancestors`) needs an HTTP header, which GitHub Pages cannot send.
 - GitHub Actions in the workflow are pinned by major version tag, not by commit SHA.
-- The reserved `allocations` store is never written (kept for schema/backup compatibility).
 - Not tested: real devices (iOS install, touch drag), screen readers, storage eviction behaviour.
+
+## Follow-up integrity changes (Task 23, schema 4)
+
+- **Near-duplicate expenses** (same category, amount and payer, close in time or description) ask before saving.
+- **Legacy participants**: the upgrade stores the participant list of older expenses, computed by the same engine, so
+  balances do not change (tested). The same step runs when an older backup is imported.
+- **Allocations store**: removed. Splits are derived from the records, which is enough once participants are stored. The
+  upgrade deletes the store only when it is empty, and an `allocations` section in an old backup is ignored with a warning.
+- **Concurrent edits**: the "unchanged since opened" check now runs inside the write transaction for every record type.
+- The record transforms of the upgrade are unit tested. The IndexedDB upgrade itself has no automated test (Node has no
+  IndexedDB); on 2026-12-24 it was run once by hand in headless Chrome on a synthetic schema 2 database: all records
+  kept, participants stored, balances summing to zero, empty `allocations` store removed. Download a backup before
+  upgrading real data.

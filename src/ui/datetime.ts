@@ -13,6 +13,4 @@ export function fromInputValue(v: string): number | null {
   return Number.isNaN(t) ? null : t;
 }
 
-export function formatDateTime(ms: number): string {
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(ms);
-}
+export { formatDateTime } from "../utils/format.ts";

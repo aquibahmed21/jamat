@@ -1,9 +1,9 @@
 import type { Db } from "../../db/index.ts";
 import { fmt, gt } from "../../guitext.ts";
-import type { AmeerAppointment, Jamaat, Member } from "../../model/types.ts";
+import { APPOINTMENT_KINDS, type AmeerAppointment, type AppointmentKind, type Jamaat, type Member } from "../../model/types.ts";
 import { newId } from "../../model/id.ts";
-import { effectiveAmeer, isInEffect, sortHistory } from "../../domain/ameer.ts";
-import { button } from "../../ui/button.ts";
+import { effectiveAmeer, endedNow, isInEffect, sortHistory } from "../../domain/ameer.ts";
+import { isPresentAt } from "../../domain/eligibility.ts";
 import { formatDateTime, fromInputValue, toInputValue } from "../../ui/datetime.ts";
 import { alertDialog, confirmDialog } from "../../ui/dialog.ts";
 import { el } from "../../ui/dom.ts";
@@ -11,9 +11,9 @@ import { errorText } from "../../ui/errors.ts";
 import { field, selectField } from "../../ui/form.ts";
 import { emptyState } from "../../ui/states.ts";
 import { editor } from "../../ui/editor.ts";
-import { APPOINTMENT_KINDS, type AppointmentKind } from "../../model/types.ts";
-import type { ViewContext } from "../members/view.ts";
-import { deleteAppointment, saveAppointment } from "./service.ts";
+import { actionButton, addButton, badge, bdi, list, meta, onAction, row, rowActions } from "../../ui/page.ts";
+import type { ViewContext } from "../context.ts";
+import { deleteAppointment, endAppointment, saveAppointment } from "./service.ts";
 import { notify } from "../../ui/toast.ts";
 
 const BACK = "#/members";
@@ -28,58 +28,82 @@ export function ameerSection(
   const t = gt().ameer;
   const c = gt().common;
   const now = Date.now();
-  const name = (id: string) => members.find((m) => m.id === id)?.name ?? "";
+  const find = (id: string) => members.find((m) => m.id === id);
+  const name = (id: string) => find(id)?.name ?? "";
   const eff = effectiveAmeer(appointments, now);
+  const current = eff ? find(eff.memberId) : undefined;
   const history = sortHistory(appointments).reverse();
+  const byId = (id: string) => appointments.find((a) => a.id === id)!;
 
-  const currentText = eff
-    ? `${name(eff.memberId)} · ${kindLabel(eff.kind)}`
-    : t.none;
-  const head = el("div", { class: "toolbar" },
-    el("div", {}, el("strong", { text: t.current }), el("p", { class: "muted", text: currentText })),
-    button({
-      label: t.add, icon: "plus", variant: "primary",
-      onClick: () => (members.length === 0 ? void alertDialog(t.title, t.needMembers) : ctx.go(`${BACK}/ameer/new`)),
-    }),
-  );
-
-  const remove = async (a: AmeerAppointment) => {
-    const ok = await confirmDialog({
-      title: t.deleteTitle,
-      message: fmt(t.deleteText, { name: name(a.memberId), kind: kindLabel(a.kind) }),
-      confirmLabel: c.delete,
-      destructive: true,
-    });
-    if (!ok) return;
-    try { await deleteAppointment(db, a.id); notify(c.deleted); } catch (e) { await alertDialog(t.title, errorText(e)); }
+  const run = async (work: () => Promise<void>, done: string) => {
+    try { await work(); notify(done); } catch (e) { await alertDialog(t.title, errorText(e)); }
     ctx.refresh();
   };
-
-  const row = (a: AmeerAppointment) => {
-    const state = eff?.appointmentId === a.id ? "inEffect" : isInEffect(a, now) ? "past" : a.startAt > now ? "upcoming" : "past";
-    const period = a.endAt === null ? fmt(t.since, { start: formatDateTime(a.startAt) }) : `${formatDateTime(a.startAt)} – ${formatDateTime(a.endAt)}`;
-    return el("li", { class: "row" },
-      el("div", { class: "row-main" },
-        el("strong", { text: name(a.memberId) }),
-        el("div", { class: "badges" },
-          el("span", { class: `badge ${a.kind === "temporary" ? "badge-warn" : "badge-ok"}`, text: kindLabel(a.kind) }),
-          el("span", { class: `badge ${state === "inEffect" ? "badge-ok" : "badge-muted"}`, text: t[state] }),
-        ),
-        el("div", { class: "muted small", text: period }),
-      ),
-      el("div", { class: "row-actions" },
-        button({ label: `${c.edit}: ${name(a.memberId)}`, icon: "edit", iconOnly: true, onClick: () => ctx.go(`${BACK}/ameer/edit/${a.id}`) }),
-        button({ label: `${c.delete}: ${name(a.memberId)}`, icon: "delete", iconOnly: true, onClick: () => void remove(a) }),
-      ),
-    );
+  const remove = async (a: AmeerAppointment) => {
+    const ok = await confirmDialog({
+      title: t.deleteTitle, message: fmt(t.deleteText, { name: name(a.memberId), kind: kindLabel(a.kind) }),
+      confirmLabel: c.delete, destructive: true,
+    });
+    if (ok) await run(() => deleteAppointment(db, a.id), c.deleted);
+  };
+  const end = async (a: AmeerAppointment) => {
+    const ok = await confirmDialog({
+      title: t.endNowTitle, message: fmt(t.endNowText, { name: name(a.memberId) }), confirmLabel: t.endNow,
+    });
+    if (ok) await run(() => endAppointment(db, a.id), c.saved);
   };
 
+  const item = (a: AmeerAppointment) => {
+    const state = isInEffect(a, now) ? (eff?.appointmentId === a.id ? "inEffect" : "past") : a.startAt > now ? "upcoming" : "past";
+    const period = a.endAt === null ? fmt(t.since, { start: formatDateTime(a.startAt) })
+      : fmt(c.range, { start: formatDateTime(a.startAt), end: formatDateTime(a.endAt) });
+    return row(a.id, [
+      el("strong", {}, bdi(name(a.memberId))),
+      el("div", { class: "badges" },
+        badge(kindLabel(a.kind), a.kind === "temporary" ? "warn" : "ok"),
+        badge(t[state], state === "inEffect" ? "ok" : "muted")),
+      meta(period),
+      a.reason ? meta(bdi(a.reason)) : null,
+      endedNow(a, now)
+        ? el("div", {}, actionButton("end", { label: t.endNow, iconOnly: false, variant: "secondary" }))
+        : null,
+    ], rowActions(
+      actionButton("edit", { label: `${c.edit}: ${name(a.memberId)}`, icon: "edit" }),
+      actionButton("delete", { label: `${c.delete}: ${name(a.memberId)}`, icon: "delete" }),
+    ));
+  };
+
+  // "Who is Ameer at a chosen moment?" - the same derivation the app uses everywhere.
+  const answer = el("p", { class: "lookup-answer", attrs: { "aria-live": "polite" } });
+  const when = field({ label: t.lookupAt, type: "datetime-local", value: toInputValue(now) });
+  const look = () => {
+    const at = fromInputValue(when.input.value);
+    const found = at === null ? null : effectiveAmeer(appointments, at);
+    answer.replaceChildren(found ? bdi(`${name(found.memberId)}${c.sep}${kindLabel(found.kind)}`) : t.none);
+  };
+  when.input.addEventListener("input", look);
+  look();
+
   return el("section", { class: "stack" },
-    el("h2", { text: t.title }),
-    head,
+    el("div", { class: "section-head" },
+      el("h3", { class: "section-title", text: t.title }),
+      addButton(t.add, () => (members.length === 0 ? void alertDialog(t.title, t.needMembers) : ctx.go(`${BACK}/ameer/new`))),
+    ),
+    el("div", { class: "card highlight" },
+      el("div", { class: "muted small", text: t.current }),
+      el("div", { class: "big" }, eff ? bdi(`${name(eff.memberId)}${c.sep}${kindLabel(eff.kind)}`) : t.none),
+      current && !isPresentAt(current, now) ? badge(t.absentNow, "warn") : null,
+    ),
     history.length === 0
       ? emptyState(t.empty, t.emptyHint, "members")
-      : el("ul", { class: "list" }, ...history.map(row)),
+      : el("div", { class: "stack" },
+          onAction(list(history.map(item)), {
+            edit: (id) => ctx.go(`${BACK}/ameer/edit/${id}`),
+            delete: (id) => void remove(byId(id)),
+            end: (id) => void end(byId(id)),
+          }),
+          el("details", { class: "card lookup" }, el("summary", { text: t.lookup }), when.root, answer),
+        ),
   );
 }
 
@@ -102,6 +126,7 @@ export function ameerForm(
       label: t.endAt, type: "datetime-local",
       value: current?.endAt == null ? "" : toInputValue(current.endAt),
     }),
+    reason: field({ label: t.reason, multiline: true, value: current?.reason ?? "" }),
   };
   const hint = el("div", { class: "hint" });
   const syncHint = () => { hint.textContent = kind.input.value === "temporary" ? t.endHintTemporary : t.endHintPermanent; };
@@ -122,6 +147,7 @@ export function ameerForm(
       kind: kind.input.value,
       startAt: fromInputValue(fields.startAt.input.value),
       endAt: fromInputValue(fields.endAt.input.value),
+      reason: fields.reason.input.value,
       createdAt, updatedAt: Math.max(createdAt, Date.now()),
     }),
     save: (input) => saveAppointment(db, input, current === null, current?.updatedAt),

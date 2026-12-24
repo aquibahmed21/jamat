@@ -15,10 +15,10 @@ const members = [mem("a", 0), mem("b", 0), mem("c", 0)];
 
 test("memberStats: present / left / not yet joined, boundaries exact", () => {
   const ms = [mem("a", 0), mem("b", 0, 5), mem("c", 10)];
-  assert.deepEqual(memberStats(ms, f.T0 + 5 * H - 1), { total: 3, present: 2, left: 0, notYetJoined: 1 });
-  assert.deepEqual(memberStats(ms, f.T0 + 5 * H), { total: 3, present: 1, left: 1, notYetJoined: 1 }); // leave instant = absent
-  assert.deepEqual(memberStats(ms, f.T0 + 10 * H), { total: 3, present: 2, left: 1, notYetJoined: 0 }); // join instant = present
-  assert.deepEqual(memberStats([], f.T0), { total: 0, present: 0, left: 0, notYetJoined: 0 });
+  assert.deepEqual(memberStats(ms, f.T0 + 5 * H - 1), { total: 3, present: 2, left: 0, notYetJoined: 1, away: 0 });
+  assert.deepEqual(memberStats(ms, f.T0 + 5 * H), { total: 3, present: 1, left: 1, notYetJoined: 1, away: 0 }); // leave instant = absent
+  assert.deepEqual(memberStats(ms, f.T0 + 10 * H), { total: 3, present: 2, left: 1, notYetJoined: 0, away: 0 }); // join instant = present
+  assert.deepEqual(memberStats([], f.T0), { total: 0, present: 0, left: 0, notYetJoined: 0, away: 0 });
 });
 
 test("finance: empty ledger is all zeros", () => {

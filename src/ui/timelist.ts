@@ -3,6 +3,7 @@ import { button } from "./button.ts";
 import { formatDateTime, fromInputValue } from "./datetime.ts";
 import { el, uid } from "./dom.ts";
 import type { Errorable } from "./form.ts";
+import type { Stateful } from "./snapshot.ts";
 
 export interface TimeList extends Errorable {
   values(): number[];
@@ -42,13 +43,17 @@ export function timeList(opts: { label: string; hint?: string; initial?: readonl
       draw();
     },
   });
-  const root = el("div", { class: "field" },
+  const root: Stateful = el("div", { class: "field wide", attrs: { "data-stateful": "" } },
     el("label", { attrs: { for: id }, text: opts.label }),
     opts.hint ? el("div", { class: "hint", text: opts.hint }) : null,
     chips,
     el("div", { class: "inline" }, input, add),
     error,
   );
+  root.viewState = {
+    get: () => ({ items, pending: input.value }),
+    set: (v) => { const s = v as { items: number[]; pending: string }; items = s.items; input.value = s.pending; draw(); },
+  };
   return {
     root,
     focus: () => input.focus(),

@@ -12,6 +12,7 @@ export const APPOINTMENT_KINDS = ["permanent", "temporary"] as const;
 export const PLACE_TYPES = ["masjid", "musalla", "aashu_khana", "other"] as const;
 export const VEHICLE_TYPES = ["car", "bike", "taxi", "other"] as const;
 export const TRANSPORT_COSTS = ["fare", "fuel"] as const;
+export const VISIT_STATUSES = ["planned", "done"] as const;
 
 /** Largest single amount accepted (Rs 1 billion in paise): keeps every sum of records inside the safe-integer range. */
 export const MAX_AMOUNT_PAISE = 100_000_000_000;
@@ -24,6 +25,7 @@ export type AppointmentKind = (typeof APPOINTMENT_KINDS)[number];
 export type PlaceType = (typeof PLACE_TYPES)[number];
 export type VehicleType = (typeof VEHICLE_TYPES)[number];
 export type TransportCost = (typeof TRANSPORT_COSTS)[number];
+export type VisitStatus = (typeof VISIT_STATUSES)[number];
 
 /** Money-movement records between members / the Jamaat fund (as opposed to costs split among members). */
 export const TRANSFER_CATEGORIES: readonly ExpenseCategory[] = ["contribution", "advance", "reimbursement", "settlement", "refund"];
@@ -41,6 +43,12 @@ export interface Jamaat extends Stamps {
   notes: string;
 }
 
+/** A temporary absence inside a member's stay, half-open [from, to). */
+export interface Absence {
+  from: number;
+  to: number;
+}
+
 export interface Member extends Stamps {
   id: string;
   jamaatId: string;
@@ -49,6 +57,8 @@ export interface Member extends Stamps {
   joinAt: number;
   /** null = still present. */
   leaveAt: number | null;
+  /** Ascending, never overlapping, inside [joinAt, leaveAt). */
+  absences: Absence[];
   notes: string;
 }
 
@@ -60,6 +70,8 @@ export interface AmeerAppointment extends Stamps {
   startAt: number;
   /** null only for open-ended permanent appointments. */
   endAt: number | null;
+  /** Optional, empty when none was given. */
+  reason: string;
 }
 
 export interface Expense extends Stamps {
@@ -93,22 +105,11 @@ export interface Expense extends Stamps {
   periodTo: number | null;
 }
 
-/** One row of an expense split. Payer, beneficiary, debtor and cost-bearer are separate. */
-export interface Allocation extends Stamps {
-  id: string;
-  expenseId: string;
-  beneficiaryId: string;
-  owedById: string;
-  /** Member who finally bears the cost; null = Jamaat funds. */
-  bearerId: string | null;
-  amountPaise: number;
-  /** Human-checkable calculation note. */
-  basis: string;
-}
-
 export interface ProgrammeActivity extends Stamps {
   id: string;
   jamaatId: string;
+  /** Local calendar day, "YYYY-MM-DD". Each day has its own timetable. */
+  date: string;
   title: string;
   startMin: number;
   endMin: number | null;
@@ -117,6 +118,16 @@ export interface ProgrammeActivity extends Stamps {
   /** Manual display order, independent of time. */
   order: number;
   notes: string;
+}
+
+export type TemplateItem = Pick<ProgrammeActivity, "title" | "startMin" | "endMin" | "location" | "responsibleIds" | "notes">;
+
+/** Reusable day programme. Array order is the display order. */
+export interface ProgrammeTemplate extends Stamps {
+  id: string;
+  jamaatId: string;
+  name: string;
+  items: TemplateItem[];
 }
 
 export interface Place extends Stamps {
@@ -140,6 +151,9 @@ export interface Mulaqaat extends Stamps {
   at: number;
   personIds: string[];
   notes: string;
+  status: VisitStatus;
+  followUpAt: number | null;
+  followUpNote: string;
 }
 
 export const AUDIT_ACTIONS = ["create", "update", "delete"] as const;

@@ -22,3 +22,23 @@ export function expenseConflicts(e: Expense, others: readonly Expense[], members
   if (dup) issues.push({ field: "description", code: "duplicateExpense" });
   return issues;
 }
+
+/** Two records within this window count as "about the same time". */
+export const NEAR_MS = 2 * 3_600_000;
+
+const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const similar = (a: string, b: string) => {
+  const x = words(a), y = words(b);
+  return x !== "" && y !== "" && (` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `));
+};
+
+/**
+ * Records that look like the same payment entered twice: same payer, category and amount, and either close in time or
+ * similarly described. A warning only: the user may save anyway (exact duplicates are refused by expenseConflicts).
+ */
+export function nearDuplicates(e: Expense, others: readonly Expense[]): Expense[] {
+  return others.filter(
+    (o) => o.id !== e.id && o.category === e.category && o.amountPaise === e.amountPaise && o.payerId === e.payerId &&
+      (Math.abs(o.date - e.date) <= NEAR_MS || similar(o.description, e.description)),
+  );
+}

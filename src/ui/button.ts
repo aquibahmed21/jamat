@@ -7,7 +7,7 @@ export interface ButtonOptions {
   icon?: IconName;
   /** Hide the visible label (it stays as the accessible name). */
   iconOnly?: boolean;
-  variant?: "primary" | "secondary" | "danger";
+  variant?: "primary" | "secondary" | "danger" | "ghost";
   type?: "button" | "submit";
 }
 

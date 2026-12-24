@@ -1,10 +1,11 @@
 // Money is integer paise everywhere. Parsing never goes through floating point.
+import { normalizeDigits } from "../model/digits.ts";
 
 const RUPEES_RE = /^\d{1,13}(\.\d{1,2})?$/;
 
 /** "1,234.5" -> 123450 paise. Returns null for anything that is not a positive amount with at most 2 decimals. */
 export function parseRupees(input: string): number | null {
-  const s = input.trim().replace(/,/g, "");
+  const s = normalizeDigits(input).trim().replace(/,/g, "");
   if (!RUPEES_RE.test(s)) return null;
   const [rupees = "0", frac = ""] = s.split(".");
   const paise = Number(rupees) * 100 + Number(frac.padEnd(2, "0"));

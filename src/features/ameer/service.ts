@@ -2,7 +2,7 @@ import type { Db } from "../../db/index.ts";
 import { DbError } from "../../db/errors.ts";
 import type { AmeerAppointment } from "../../model/types.ts";
 import { validateAppointment, type Result } from "../../model/validate.ts";
-import { appointmentConflicts } from "../../domain/ameer.ts";
+import { appointmentConflicts, endedNow } from "../../domain/ameer.ts";
 
 export async function saveAppointment(db: Db, input: unknown, isNew: boolean, expectedUpdatedAt?: number): Promise<Result<AmeerAppointment>> {
   const v = validateAppointment(input);
@@ -19,6 +19,14 @@ export async function saveAppointment(db: Db, input: unknown, isNew: boolean, ex
   if (isNew) await db.appointments.add(v.value);
   else await db.appointments.update(v.value, expectedUpdatedAt);
   return v;
+}
+
+/** Ends a running temporary appointment now; it stays in the history. */
+export async function endAppointment(db: Db, id: string, now: number = Date.now()): Promise<void> {
+  const current = await db.appointments.get(id);
+  const ended = current && endedNow(current, now);
+  if (!current || !ended) throw new DbError("conflict", { store: "appointments", id });
+  await db.appointments.update(ended, current.updatedAt);
 }
 
 /** Explicit removal (the UI confirms first). */

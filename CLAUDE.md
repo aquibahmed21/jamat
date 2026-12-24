@@ -784,35 +784,35 @@ Each task still needs its own explicit request.
 Every gap identified in the reviews of the implementation, and where it
 is closed. Update this table when a gap is closed or a new one is found.
 
-  Gap                                                        Closed by
-  ---------------------------------------------------------- ---------------
-  Roman English wording differs from the E5 reference        Task 18
-  No Urdu / right-to-left support                            Task 18, 19
-  Language switch can lose the screen or typed input         Task 18
-  No runtime English fallback for a missing translation      Task 18
-  Locale, language tag and separators hard-coded in code     Task 18
-  Glass UI revamp; RTL-ready layout                          Task 19
-  Programme has no per-day timetable                         Task 20
-  No programme templates (copy, edit, apply with confirm)    Task 20
-  No per-member responsibility-overlap warning               Task 20
-  No activities-by-date index                                Task 20
-  No optional reason on Ameer appointments                   Task 21
-  No "End now" for temporary appointments                    Task 21
-  Mulaqaat is past-only (no planning/follow-up)              Task 21
-  No per-member statement                                    Task 21
-  Ameer shown for "now" only (no lookup at a chosen time)    Task 21
-  Attendance is one join/leave interval (no absences)        Task 22
-  Only exact duplicate expenses are caught                   Task 23
-  Legacy expenses still resolve participants dynamically     Task 23
-  Reserved `allocations` store is never written              Task 23
-  Concurrency check is not inside the write transaction      Task 23
-  Everything loaded up front; no event delegation            Task 24
-  Missing indexes (expenses by category)                     Task 24
-  No measurement on real mobile hardware                     Task 24, 25
-  Build depends on a global `tsc`; no lockfile               Task 25
-  Browser smoke/audit are advisory in CI                     Task 25
-  Manual device checks and translation review not done       Task 25
-  Latest build not yet deployed and verified live            Task 25
+  Gap                                                        Closed by     Status (2026-12-24)
+  ---------------------------------------------------------- ---------------  ----------------------
+  Roman English wording differs from the E5 reference        Task 18          Closed
+  No Urdu / right-to-left support                            Task 18, 19      Closed
+  Language switch can lose the screen or typed input         Task 18          Closed
+  No runtime English fallback for a missing translation      Task 18          Closed
+  Locale, language tag and separators hard-coded in code     Task 18          Closed
+  Glass UI revamp; RTL-ready layout                          Task 19          Closed
+  Programme has no per-day timetable                         Task 20          Closed
+  No programme templates (copy, edit, apply with confirm)    Task 20          Closed
+  No per-member responsibility-overlap warning               Task 20          Closed
+  No activities-by-date index                                Task 20          Closed
+  No optional reason on Ameer appointments                   Task 21          Closed
+  No "End now" for temporary appointments                    Task 21          Closed
+  Mulaqaat is past-only (no planning/follow-up)              Task 21          Closed
+  No per-member statement                                    Task 21          Closed
+  Ameer shown for "now" only (no lookup at a chosen time)    Task 21          Closed
+  Attendance is one join/leave interval (no absences)        Task 22          Closed
+  Only exact duplicate expenses are caught                   Task 23          Closed
+  Legacy expenses still resolve participants dynamically     Task 23          Closed
+  Reserved `allocations` store is never written              Task 23          Closed
+  Concurrency check is not inside the write transaction      Task 23          Closed
+  Everything loaded up front; no event delegation            Task 24          Closed
+  Missing indexes (expenses by category)                     Task 24          Closed
+  No measurement on real mobile hardware                     Task 24, 25      Open: throttled desktop only
+  Build depends on a global `tsc`; no lockfile               Task 25          Closed
+  Browser smoke/audit are advisory in CI                     Task 25          Accepted: reason in the workflow
+  Manual device checks and translation review not done       Task 25          Open: `docs/RELEASE.md`
+  Latest build not yet deployed and verified live            Task 25          Open
 
 Accepted (out of scope unless explicitly requested): encrypted
 backups, user accounts, cloud sync, any backend, and HTTP security

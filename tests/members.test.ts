@@ -96,9 +96,9 @@ test("deleteMember: allowed when unused, blocked when referenced anywhere", asyn
   await db.mulaqaat.add(f.mulaqaat());
   assert.equal(await codeOf(deleteMember(db, "m1")), "inUse");
   await db.mulaqaat.remove("mq1");
-  await db.allocations.add(f.allocation());
+  await db.templates.add({ ...f.template(), items: [{ ...f.template().items[0]!, responsibleIds: ["m1"] }] });
   assert.equal(await codeOf(deleteMember(db, "m1")), "inUse");
-  await db.allocations.remove("al1");
+  await db.templates.remove("t1");
   await deleteMember(db, "m1");
   assert.equal(await db.members.get("m1"), null);
 });

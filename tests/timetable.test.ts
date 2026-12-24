@@ -113,6 +113,8 @@ test("standard programme: the 22 scoped activities, localised in every language,
   assert.ok(STANDARD_PROGRAMME.every((p) => p.start >= 0 && p.start < 1440 && (p.end === null || (p.end > p.start && p.end < 1440))));
 });
 
+const D = "2030-01-01";
+
 async function seeded() {
   const db = createDb(new MemoryBackend());
   await saveJamaat(db, f.jamaat(), true);
@@ -124,10 +126,10 @@ test("service: save, edit time keeps manual position, persists in order", async 
   const db = await seeded();
   assert.ok((await saveActivity(db, { ...f.activity(), id: "a", title: "A", order: 0, startMin: 900, endMin: 960 }, true)).ok);
   assert.ok((await saveActivity(db, { ...f.activity(), id: "b", title: "B", order: 1, startMin: 60, endMin: 120 }, true)).ok);
-  assert.deepEqual(ids((await loadProgramme(db, "j1")).items), ["a", "b"]);
+  assert.deepEqual(ids((await loadProgramme(db, "j1", D)).items), ["a", "b"]);
   // changing A's time to the very early morning does not move it
   assert.ok((await saveActivity(db, { ...f.activity(), id: "a", title: "A", order: 0, startMin: 10, endMin: 20, updatedAt: f.T0 + 1 }, false)).ok);
-  assert.deepEqual(ids((await loadProgramme(db, "j1")).items), ["a", "b"]);
+  assert.deepEqual(ids((await loadProgramme(db, "j1", D)).items), ["a", "b"]);
 });
 
 test("service: validation, unknown responsible member, missing Jamaat", async () => {
@@ -138,36 +140,36 @@ test("service: validation, unknown responsible member, missing Jamaat", async ()
   assert.ok(!who.ok && who.issues[0]!.code === "notAMember");
   assert.ok((await saveActivity(db, { ...f.activity(), responsibleIds: ["m1"] }, true)).ok);
   await assert.rejects(saveActivity(db, { ...f.activity(), id: "x", jamaatId: "nope" }, true));
-  assert.equal((await loadProgramme(db, "j1")).items.length, 1);
+  assert.equal((await loadProgramme(db, "j1", D)).items.length, 1);
 });
 
 test("service: applyOrder persists reorder atomically and survives reload", async () => {
   const db = await seeded();
   for (const [i, id] of ["a", "b", "c"].entries()) await saveActivity(db, { ...f.activity(), id, title: id, order: i }, true);
-  const before = (await loadProgramme(db, "j1")).items;
+  const before = (await loadProgramme(db, "j1", D)).items;
   await applyOrder(db, before, moveBy(before, "c", -2));
-  assert.deepEqual(ids((await loadProgramme(db, "j1")).items), ["c", "a", "b"]);
-  await applyOrder(db, (await loadProgramme(db, "j1")).items, moveBy((await loadProgramme(db, "j1")).items, "c", 0)); // no-op writes nothing
-  assert.deepEqual(ids((await loadProgramme(db, "j1")).items), ["c", "a", "b"]);
+  assert.deepEqual(ids((await loadProgramme(db, "j1", D)).items), ["c", "a", "b"]);
+  await applyOrder(db, (await loadProgramme(db, "j1", D)).items, moveBy((await loadProgramme(db, "j1", D)).items, "c", 0)); // no-op writes nothing
+  assert.deepEqual(ids((await loadProgramme(db, "j1", D)).items), ["c", "a", "b"]);
 });
 
 test("service: delete leaves the others in order", async () => {
   const db = await seeded();
   for (const [i, id] of ["a", "b", "c"].entries()) await saveActivity(db, { ...f.activity(), id, title: id, order: i }, true);
   await deleteActivity(db, "b");
-  assert.deepEqual(ids((await loadProgramme(db, "j1")).items), ["a", "c"]);
+  assert.deepEqual(ids((await loadProgramme(db, "j1", D)).items), ["a", "c"]);
 });
 
 test("service: standard list appends all 22 after existing activities", async () => {
   const db = await seeded();
   await saveActivity(db, { ...f.activity(), id: "mine", title: "Mine", order: 0 }, true);
   const titles = allDicts.en.programme.presets as never;
-  const existing = (await loadProgramme(db, "j1")).items;
-  assert.equal(await addStandardProgramme(db, "j1", titles, existing), 22);
-  const all = (await loadProgramme(db, "j1")).items;
+  const existing = (await loadProgramme(db, "j1", D)).items;
+  assert.equal(await addStandardProgramme(db, "j1", titles, existing, D), 22);
+  const all = (await loadProgramme(db, "j1", D)).items;
   assert.equal(all.length, 23);
   assert.equal(all[0]!.id, "mine");
   assert.deepEqual(all.map((a) => a.order), Array.from({ length: 23 }, (_, i) => i));
   assert.equal(all[1]!.title, "Tahajjud");
-  await assert.rejects(addStandardProgramme(db, "nope", titles, []));
+  await assert.rejects(addStandardProgramme(db, "nope", titles, [], D));
 });

@@ -26,16 +26,19 @@ await run(`
   if ((await db.jamaats.list()).items.length === 0) {
     await mem.saveJamaat(db, { id: 'jam1', name: 'Audit Jamaat', startAt: now - 72*H, endAt: now + 72*H, notes: 'Synthetic data for the UI audit', ...st }, true);
     for (const [i, n] of ['Alpha Tester', 'Beta Tester', 'Gamma Tester With A Rather Long Display Name'].entries())
-      await mem.saveMember(db, { id: 'mem' + i, jamaatId: 'jam1', name: n, phone: '+91 90000 0000' + i, joinAt: now - 60*H, leaveAt: null, notes: '', ...st }, true);
-    await ame.saveAppointment(db, { id: 'ap1', jamaatId: 'jam1', memberId: 'mem0', kind: 'permanent', startAt: now - 50*H, endAt: null, ...st }, true);
-    await ame.saveAppointment(db, { id: 'ap2', jamaatId: 'jam1', memberId: 'mem1', kind: 'temporary', startAt: now - H, endAt: now + H, ...st }, true);
+      await mem.saveMember(db, { id: 'mem' + i, jamaatId: 'jam1', name: n, phone: '+91 90000 0000' + i, joinAt: now - 60*H, leaveAt: null, absences: i === 2 ? [{ from: now - H, to: now + H }] : [], notes: '', ...st }, true);
+    await ame.saveAppointment(db, { id: 'ap1', jamaatId: 'jam1', memberId: 'mem0', kind: 'permanent', startAt: now - 50*H, endAt: null, reason: '', ...st }, true);
+    await ame.saveAppointment(db, { id: 'ap2', jamaatId: 'jam1', memberId: 'mem1', kind: 'temporary', startAt: now - H, endAt: now + H, reason: 'Short trip for a synthetic reason', ...st }, true);
     const e = { jamaatId: 'jam1', date: now - 5*H, paymentSource: 'member', payerId: 'mem0', counterpartyId: null, linkedExpenseId: null, participantIds: ['mem0','mem1','mem2'], foodBasis: null, treatKind: null, mealTimes: [], periodFrom: null, periodTo: null, ...st };
     await exp.saveExpense(db, { ...e, id: 'ex1', category: 'general', description: 'Water cans for everyone', amountPaise: 30050 }, true);
     await exp.saveExpense(db, { ...e, id: 'ex2', category: 'food', description: 'Dinner', amountPaise: 45000, foodBasis: 'meal', mealTimes: [now - 10*H, now - 4*H] }, true);
     await exp.saveExpense(db, { ...e, id: 'ex3', category: 'advance', description: 'Advance', amountPaise: 10000, participantIds: [] }, true);
-    await prog.addStandardProgramme(db, 'jam1', gt().programme.presets, []);
+    const { dayKey } = await m('domain/day.js');
+    await prog.addStandardProgramme(db, 'jam1', gt().programme.presets, [], dayKey(now));
+    await prog.templateFromDay(db, 'jam1', 'Weekday', (await prog.loadProgramme(db, 'jam1', dayKey(now))).items);
     await pl.savePlace(db, { id: 'pl1', name: 'Audit Masjid', type: 'masjid', customType: '', latitude: 12.97, longitude: 77.59, zimmedar: 'Zimmedar One', phone: '+91 80 1234 5678', address: '12 Synthetic Street', notes: '', ...st }, true);
-    await pl.saveMulaqaat(db, { id: 'mq1', jamaatId: 'jam1', placeId: 'pl1', at: now - 2*H, personIds: ['mem0','mem2'], notes: 'Synthetic meeting', ...st }, true);
+    await pl.saveMulaqaat(db, { id: 'mq1', jamaatId: 'jam1', placeId: 'pl1', at: now - 2*H, personIds: ['mem0','mem2'], notes: 'Synthetic meeting', status: 'done', followUpAt: now + 24*H, followUpNote: 'Call again', ...st }, true);
+    await pl.saveMulaqaat(db, { id: 'mq2', jamaatId: 'jam1', placeId: 'pl1', at: now + 5*H, personIds: ['mem1'], notes: '', status: 'planned', followUpAt: null, followUpNote: '', ...st }, true);
   }
   return true`);
 
@@ -109,22 +112,34 @@ const ROUTES = [
   "#/", "#/members", "#/members/new", "#/members/jamaat", "#/members/ameer/new", "#/expenses", "#/expenses/new", "#/expenses/view/ex1",
   "#/expenses/balances", "#/expenses/history", "#/programme", "#/programme/new", "#/places", "#/places/new", "#/places/mulaqaat",
   "#/places/mulaqaat/new", "#/backup", "#/nonexistent",
+  "#/members/edit/mem2", "#/members/statement/mem0", "#/programme/templates",
 ];
 const setViewport = (w, h, mobile) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: mobile ? 2 : 1, mobile });
 const setScheme = (s) => send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: s }] });
 
 const ONLY = process.env.AUDIT_ONLY; // "keyboard" | "interaction" to run just those parts
-for (const scheme of ONLY ? [] : ["light", "dark"]) {
-  await setScheme(scheme);
-  for (const [name, w, h, mobile] of VIEWPORTS) {
-    if (scheme === "dark" && !["phone-360", "laptop-1366"].includes(name)) continue;
+const setLanguage = (code) => run(`localStorage.setItem('jamat.lang', '${code}'); localStorage.setItem('jamat.lang.html', '${code === "ur" ? "ur rtl" : "en ltr"}'); return true`);
+const PASSES = [
+  { lang: "en", scheme: "light", viewports: VIEWPORTS.map(([n]) => n) },
+  { lang: "en", scheme: "dark", viewports: ["phone-360", "laptop-1366"] },
+  { lang: "ur", scheme: "light", viewports: ["phone-320", "phone-390", "tablet-768", "laptop-1366"] },
+  { lang: "ur", scheme: "dark", viewports: ["phone-390"] },
+];
+for (const pass of ONLY ? [] : PASSES) {
+  await setScheme(pass.scheme);
+  await setLanguage(pass.lang);
+  for (const [name, w, h, mobile] of VIEWPORTS.filter(([n]) => pass.viewports.includes(n))) {
     await setViewport(w, h, mobile);
     for (const route of ROUTES) {
       await go(route);
-      record(`${scheme} ${name} ${route}`, await run(AUDIT));
+      record(`${pass.lang} ${pass.scheme} ${name} ${route}`, await run(AUDIT));
+      if (pass.lang === "ur" && (await run("return document.documentElement.dir")) !== "rtl") {
+        issues.push({ ctx: route, level: "error", rule: "rtl", where: "html", msg: "Urdu page is not right-to-left" });
+      }
     }
   }
 }
+await setLanguage("en");
 await setScheme("light"); await setViewport(1280, 800, false);
 
 // ---------- keyboard: order, focus visibility ----------
@@ -192,6 +207,6 @@ for (const i of issues) {
 const errors = [...grouped].filter(([k]) => k.startsWith("error"));
 const warns = [...grouped].filter(([k]) => k.startsWith("warn"));
 for (const [k, ctxs] of [...errors, ...warns]) console.log(`${k}\n    in ${[...ctxs].slice(0, 4).join("; ")}${ctxs.size > 4 ? ` (+${ctxs.size - 4} more)` : ""}`);
-console.log(`\naudit:ui ${errors.length === 0 ? "OK" : "FAILED"} - ${errors.length} distinct errors, ${warns.length} distinct warnings across ${ROUTES.length} routes x ${VIEWPORTS.length} viewports (+dark) and keyboard/dialog checks`);
+console.log(`\naudit:ui ${errors.length === 0 ? "OK" : "FAILED"} - ${errors.length} distinct errors, ${warns.length} distinct warnings across ${ROUTES.length} routes x ${VIEWPORTS.length} viewports (+dark, +Urdu right-to-left) and keyboard/dialog checks`);
 process.exitCode = errors.length ? 1 : 0;
 cleanup();

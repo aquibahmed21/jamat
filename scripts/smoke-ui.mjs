@@ -54,12 +54,17 @@ chk("navigating away from a dirty form asks first and the form stays", !!t.dialo
 await run("await dialogButton('Cancel'); await w(400)");
 t = await run("return { hash: location.hash, name: val('Name') }");
 chk("keeping the form restores the address and the input", t.hash === "#/members/new" && t.name === "alpha", JSON.stringify(t));
-await run("const s = document.getElementById('lang-select'); s.value = 'roman'; s.dispatchEvent(new Event('change')); await w(400)");
-t = await run("return { dialog: dialogText(), lang: document.getElementById('lang-select').value }");
-chk("changing language with unsaved input asks first", !!t.dialog && t.dialog.includes("loses your unsaved changes"), JSON.stringify(t));
-await run("await dialogButton('Cancel'); await w(300)");
-t = await run("return { lang: document.getElementById('lang-select').value, name: val('Name') }");
-chk("declining keeps the language and the input", t.lang === "en" && t.name === "alpha", JSON.stringify(t));
+const setLang = (code) => run(`const s = document.getElementById('lang-select'); s.value = '${code}'; s.dispatchEvent(new Event('change')); await w(700)`);
+const formState = "return { dialog: dialogText(), dir: document.documentElement.dir, lang: document.documentElement.lang, name: document.querySelector('form input').value, hash: location.hash }";
+await setLang("ur");
+t = await run(formState);
+chk("Urdu switches to right-to-left in place and keeps the half-filled form", !t.dialog && t.dir === "rtl" && t.lang === "ur" && t.name === "alpha" && t.hash === "#/members/new", JSON.stringify(t));
+t = await run("return { over: document.documentElement.scrollWidth > innerWidth + 1, txt: txt() }");
+chk("Urdu form has no horizontal overflow and shows Urdu text", !t.over && /[\u0600-\u06ff]/.test(t.txt), JSON.stringify(t));
+await setLang("roman");
+t = await run(formState);
+chk("Roman English is left-to-right and keeps the input", t.dir === "ltr" && t.lang === "ur-Latn" && t.name === "alpha", JSON.stringify(t));
+await setLang("en");
 await run("await cancelForm()");
 t = await run("return txt()");
 chk("discarding returns to the members list", t.includes("Present now: 3 of 3"), t);
@@ -68,7 +73,7 @@ chk("discarding returns to the members list", t.includes("Present now: 3 of 3"),
 await run(`await click('Appoint Ameer'); await w(250); pick('Member', 'Alpha'); fill('Start', local(Date.now() - 24 * 3600e3)); ${save}`);
 await run(`await click('Appoint Ameer'); await w(250); pick('Member', 'Beta'); fill('Type', 'temporary'); fill('Start', local(Date.now() - 3600e3)); fill('End', local(Date.now() + 3600e3)); ${save}`);
 t = await run("return txt()");
-chk("temporary Ameer overrides the permanent one; history kept", t.includes("Beta · Temporary") && t.includes("Alpha") && t.includes("Permanent"), t);
+chk("temporary Ameer overrides the permanent one; history kept", t.includes("Beta · Temporary Ameer") && t.includes("Alpha") && t.includes("Permanent"), t);
 
 // ---- Expenses, allocation, ledger ----------------------------------------------------------------------------------
 await browser.go("#/expenses/new");
@@ -116,11 +121,15 @@ await run("await click('Add standard list'); await w(250); await dialogButton('A
 t = await run("return document.querySelectorAll('ul[data-timetable] > li').length");
 chk("standard list adds the 22 scoped activities", t === 22, t);
 await run("const b = btn('Move down: Tahajjud'); b.focus(); b.click(); await w(1000)");
-t = await run("return { focus: document.activeElement.getAttribute('aria-label'), toast: document.getElementById('toast').innerText, first: document.querySelector('ul[data-timetable] li .row-main div').innerText.slice(0, 20) }");
+t = await run("return { focus: document.activeElement.getAttribute('aria-label'), toast: document.getElementById('toast').innerText, first: document.querySelector('ul[data-timetable] li').innerText.replace(/^[^A-Za-z]+/, '').slice(0, 20) }");
 chk("Move down keeps focus on the same control and announces the move", t.focus === "Move down: Tahajjud" && t.toast.includes("Moved") && t.first.includes("Fajr"), JSON.stringify(t));
 await run(`await click('Add activity'); await w(250); fill('Activity', 'Overlap test'); fill('Start', '07:00'); fill('End', '07:30'); ${save}`);
 t = await run("return txt()");
 chk("overlapping activity is flagged, not rearranged", t.includes("Overlaps: ") && /overlapping pairs\. Nothing was changed\./.test(t), t.slice(0, 200));
+
+await run(`await click('Save day as template'); await w(300); fill('Template name', 'Weekday'); ${save}`);
+t = await run("return { txt: txt(), toast: document.getElementById('toast').innerText }");
+chk("a day can be saved as a template", t.toast.includes("Saved"), JSON.stringify(t).slice(0, 300));
 
 // ---- Places and mulaqaat -------------------------------------------------------------------------------------------
 await browser.go("#/places/new");
@@ -137,12 +146,50 @@ await browser.go("#/");
 t = await run("await w(400); return txt()");
 chk("home summarises members, Ameer, money, programme and places", t.includes("3 of 3") && t.includes("Beta") && t.includes("₹100.00") && t.includes("Next") && t.includes("Smoke Masjid"), t);
 
+// ---- Follow-up screens: template apply, absences, statement, Ameer lookup and End now, planned visit ------------------
+await browser.go("#/programme");
+await run("await w(400); await click('Apply'); await w(400)");
+t = await run("return dialogText()");
+chk("applying a template to a filled day asks: replace, append or cancel", !!t && t.includes("Replace") && t.includes("Append") && t.includes("Cancel"), t);
+await run("await dialogButton('Cancel'); await w(300)");
+t = await run("return document.querySelectorAll('ul[data-timetable] > li').length");
+chk("cancelling the apply leaves the day unchanged", t === 23, t);
+await run("await click('Apply'); await w(400); await dialogButton('Replace'); await w(900)");
+t = await run("return document.querySelectorAll('ul[data-timetable] > li').length");
+chk("replace installs exactly the template's activities", t === 23, t);
+await browser.go("#/members");
+await run("await w(400); await click('Edit: Gamma'); await w(400); await click('Add time away'); await w(200)");
+const away = (from, to) => run(`const set = (i, v) => { const x = document.querySelectorAll('[data-stateful] input[type=datetime-local]')[i]; x.value = v; x.dispatchEvent(new Event('input', { bubbles: true })); }; set(0, local(${from})); set(1, local(${to})); ${save}`);
+await away("Date.now() - 1800e3", "Date.now() + 1800e3");
+t = await run("return { hash: location.hash, txt: txt() }");
+chk("time away covering a recorded expense's split is refused", t.hash.startsWith("#/members/edit/"), t.txt.slice(0, 400));
+await away("Date.now() - 40 * 3600e3", "Date.now() - 38 * 3600e3");
+t = await run("return { hash: location.hash, txt: txt() }");
+chk("an earlier time away is saved and shown on the member", t.hash === "#/members" && t.txt.includes("Away "), t.txt.slice(0, 500));
+await run("await click('Statement: Alpha'); await w(500)");
+t = await run("return txt()");
+chk("member statement shows paid, share and balance", t.includes("Statement: Alpha") && t.includes("Dinner") && t.includes("Balance"), t.slice(0, 300));
+await browser.go("#/members");
+await run("await w(400); document.querySelector('details.lookup summary').click(); fill('Date and time', local(Date.now() - 12 * 3600e3)); await w(200)");
+t = await run("return document.querySelector('.lookup-answer').textContent");
+chk("Ameer lookup answers for a past moment", t.includes("Alpha") && t.includes("Permanent"), t);
+await run("await click('End now'); await w(300); await dialogButton('End now'); await w(900)");
+t = await run("return txt()");
+chk("End now restores the permanent Ameer and keeps the history", t.includes("Alpha Tester · Permanent".replace(" Tester", "")) && t.includes("Beta"), t.slice(0, 600));
+await browser.go("#/places/mulaqaat/new");
+await run(`pick('Place', 'Smoke Masjid'); fill('Status', 'planned'); fill('Date and time', local(Date.now() + 3600e3)); check('People met', ['Beta']); ${save}`);
+t = await run("return txt()");
+chk("a planned visit is listed with Mark done", t.includes("Mark done"), t.slice(0, 300));
+await run("await click('Mark done'); await w(900)");
+t = await run("return txt()");
+chk("Mark done moves the visit out of the planned list", !t.includes("Mark done"), t.slice(0, 300));
+
 // ---- Backup and restore --------------------------------------------------------------------------------------------
 await browser.go("#/backup");
 await run("window.__blobs = []; const oc = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__blobs.push(b); return oc(b); }; HTMLAnchorElement.prototype.click = function () {}; await click('Download backup'); await w(600)");
 const exported = await run("return await window.__blobs[0].text()");
 const doc = JSON.parse(exported);
-chk("export contains every kind of record", doc.app === "jamat" && doc.data.jamaats.length === 1 && doc.data.members.length === 3 && doc.data.expenses.length === 3 && doc.data.activities.length === 23 && doc.data.places.length === 1 && doc.data.mulaqaat.length === 1, JSON.stringify(Object.fromEntries(Object.entries(doc.data).map(([k, v]) => [k, v.length]))));
+chk("export contains every kind of record", doc.app === "jamat" && doc.data.jamaats.length === 1 && doc.data.members.length === 3 && doc.data.expenses.length === 3 && doc.data.activities.length === 23 && doc.data.templates.length === 1 && doc.data.places.length === 1 && doc.data.mulaqaat.length === 2, JSON.stringify(Object.fromEntries(Object.entries(doc.data).map(([k, v]) => [k, v.length]))));
 const feed = (text) => `const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(text)}], 'b.json')); const i = document.querySelector('input[type=file]'); i.files = dt.files; i.dispatchEvent(new Event('change')); await w(700)`;
 await run(feed(JSON.stringify({ ...doc, data: { ...doc.data, members: [{ ...doc.data.members[0], jamaatId: "ghost" }] } })));
 t = await run("return txt()");

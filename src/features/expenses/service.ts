@@ -4,7 +4,7 @@ import { DbError } from "../../db/errors.ts";
 import type { AuditAction, Expense, Member } from "../../model/types.ts";
 import { newId } from "../../model/id.ts";
 import { validateExpense, type Result, type ValidationIssue } from "../../model/validate.ts";
-import { expenseConflicts } from "../../domain/expenses.ts";
+import { expenseConflicts, nearDuplicates } from "../../domain/expenses.ts";
 import { allocateExpense, isAllocatable, type AllocError } from "../../domain/allocation.ts";
 import { findProblems, newProblems, type ProblemCode } from "../../domain/ledger.ts";
 
@@ -51,7 +51,9 @@ async function context(db: Db, jamaatId: string): Promise<{ members: Member[]; a
  * Saves a record. Returns issues to show on the form, or the saved record. The record and its audit entry
  * are written in one atomic batch. A change that would make any ledger rule fail is refused.
  */
-export async function saveExpense(db: Db, input: unknown, isNew: boolean, expectedUpdatedAt?: number): Promise<Result<Expense>> {
+export async function saveExpense(
+  db: Db, input: unknown, isNew: boolean, expectedUpdatedAt?: number, allowSimilar = false,
+): Promise<Result<Expense>> {
   const v = validateExpense(input);
   if (!v.ok) return v;
   let e = v.value;
@@ -77,24 +79,24 @@ export async function saveExpense(db: Db, input: unknown, isNew: boolean, expect
       issues.push(p.expenseId === e.id ? LEDGER_ISSUE[p.code] : { field: "", code: "ledgerConflict" });
     }
   }
+  // A look-alike is only a warning: the caller may ask the user and save again with `allowSimilar`.
+  if (issues.length === 0 && isNew && !allowSimilar && nearDuplicates(e, all).length > 0) {
+    issues.push({ field: "description", code: "possibleDuplicate" });
+  }
   if (issues.length > 0) return { ok: false, issues };
 
-  // Optimistic concurrency: refuse to overwrite a record that changed since the form was opened.
-  if (!isNew && expectedUpdatedAt !== undefined) await db.expenses.assertUnchanged(e.id, expectedUpdatedAt);
-  const write = isNew ? db.expenses.addOp(e) : db.expenses.updateOp(e);
+  // Optimistic concurrency: the write transaction refuses a record that changed since the form was opened.
+  const write = isNew ? db.expenses.addOp(e) : db.expenses.updateOp(e, expectedUpdatedAt);
   await db.batch([write, auditOp(db, isNew ? "create" : "update", isNew ? null : previous, e)]);
   return { ok: true, value: e };
 }
 
 /**
- * Deletes a record (the UI confirms first). Refused with DbError "inUse" while allocation records refer to it
- * or when removing it would make other records inconsistent (e.g. an advance that has refunds).
+ * Deletes a record (the UI confirms first). Refused with DbError "inUse" when removing it would make other records inconsistent (e.g. an advance that has refunds).
  */
 export async function deleteExpense(db: Db, id: string): Promise<void> {
   const target = await db.expenses.get(id);
   if (!target) throw new DbError("notFound", { store: "expenses", id });
-  const allocs = await db.allocations.listBy("expenseId", id);
-  if (allocs.items.length + allocs.malformed.length > 0) throw new DbError("inUse", { store: "expenses", id });
   const { members, all } = await context(db, target.jamaatId);
   const after = all.filter((x) => x.id !== id);
   if (newProblems(findProblems(all, members), findProblems(after, members)).length > 0) {

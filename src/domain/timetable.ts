@@ -1,4 +1,4 @@
-import type { ProgrammeActivity } from "../model/types.ts";
+import type { ProgrammeActivity, TemplateItem } from "../model/types.ts";
 
 // Timetable rules
 // - Manual order is the `order` field (0..n-1 after any reorder); it is independent of start times and is never
@@ -56,6 +56,25 @@ export function findOverlaps(list: readonly ProgrammeActivity[]): Overlap[] {
     }
   }
   return out;
+}
+
+export interface MemberClash extends Overlap {
+  memberId: string;
+}
+
+/** The same person responsible for two activities that run at the same time. */
+export function memberClashes(list: readonly ProgrammeActivity[]): MemberClash[] {
+  const byId = new Map(list.map((a) => [a.id, a]));
+  return findOverlaps(list).flatMap((o) => {
+    const other = new Set(byId.get(o.b)!.responsibleIds);
+    return byId.get(o.a)!.responsibleIds.filter((id) => other.has(id)).map((memberId) => ({ ...o, memberId }));
+  });
+}
+
+/** A day's activities as template items, in display order. */
+export function toTemplateItems(list: readonly ProgrammeActivity[]): TemplateItem[] {
+  return sortActivities(list).map(({ title, startMin, endMin, location, responsibleIds, notes }) =>
+    ({ title, startMin, endMin, location, responsibleIds: [...responsibleIds], notes }));
 }
 
 /** "07:30" -> 450; null when not a valid 24h time. */

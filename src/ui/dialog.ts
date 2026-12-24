@@ -10,32 +10,41 @@ export interface ConfirmOptions {
   destructive?: boolean;
 }
 
-/** Native modal <dialog>. Resolves true only on explicit confirmation; Esc/backdrop/Cancel resolve false. */
-export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
+export interface Choice<T extends string> {
+  value: T;
+  label: string;
+  variant: "primary" | "secondary" | "danger";
+}
+
+/** Native modal <dialog> with a Cancel button and one button per choice. Esc, backdrop and Cancel resolve null. */
+export function choiceDialog<T extends string>(title: string, message: string | undefined, choices: readonly Choice<T>[]): Promise<T | null> {
   return new Promise((resolve) => {
-    const t = gt().common;
     const titleId = uid("dlg-title");
     const textId = uid("dlg-text");
-    let result = false;
-    const cancel = button({ label: t.cancel, onClick: () => dlg.close() });
-    const ok = button({
-      label: opts.confirmLabel ?? t.confirm,
-      variant: opts.destructive ? "danger" : "primary",
-      onClick: () => { result = true; dlg.close(); },
-    });
-    cancel.autofocus = !!opts.destructive;
-    ok.autofocus = !opts.destructive;
+    let result: T | null = null;
+    const cancel = button({ label: gt().common.cancel, onClick: () => dlg.close() });
+    const buttons = choices.map((c) => button({ label: c.label, variant: c.variant, onClick: () => { result = c.value; dlg.close(); } }));
+    // A destructive choice never gets the default focus.
+    const safe = choices.some((c) => c.variant === "danger") ? cancel : buttons[0]!;
+    safe.autofocus = true;
 
-    const dlg = el("dialog", { class: "dialog", attrs: { "aria-labelledby": titleId, ...(opts.message ? { "aria-describedby": textId } : {}) } },
-      el("h2", { text: opts.title, attrs: { id: titleId } }),
-      opts.message ? el("p", { text: opts.message, attrs: { id: textId } }) : null,
-      el("div", { class: "actions" }, cancel, ok),
+    const dlg = el("dialog", { class: "dialog", attrs: { "aria-labelledby": titleId, ...(message ? { "aria-describedby": textId } : {}) } },
+      el("h2", { text: title, attrs: { id: titleId } }),
+      message ? el("p", { text: message, attrs: { id: textId } }) : null,
+      el("div", { class: "actions" }, cancel, ...buttons),
     );
     dlg.addEventListener("click", (ev) => { if (ev.target === dlg) dlg.close(); });
     dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
     document.body.append(dlg);
     dlg.showModal();
   });
+}
+
+/** Resolves true only on explicit confirmation. */
+export async function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
+  const variant = opts.destructive ? "danger" : "primary";
+  const picked = await choiceDialog(opts.title, opts.message, [{ value: "ok", label: opts.confirmLabel ?? gt().common.confirm, variant }]);
+  return picked === "ok";
 }
 
 /** Message-only dialog with a single OK button. */

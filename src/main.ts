@@ -1,19 +1,15 @@
-import { gt, getLanguage, setLanguage, loadLanguage, onLanguageChange, LANGS, type Lang, type RouteKey } from "./guitext.ts";
+import { gt, getLanguage, setLanguage, loadLanguage, onLanguageChange, langMeta, LANG_META, LANGS, type Lang, type RouteKey } from "./guitext.ts";
 import { el } from "./ui/dom.ts";
 import { icon } from "./ui/icons.ts";
 import { emptyState, errorState, loadingState } from "./ui/states.ts";
 import { errorText } from "./ui/errors.ts";
-import { renderMembers, type ViewContext } from "./features/members/view.ts";
-import { renderExpenses } from "./features/expenses/view.ts";
-import { renderProgramme } from "./features/programme/view.ts";
-import { renderPlaces } from "./features/places/view.ts";
-import { renderHome } from "./features/home/view.ts";
-import { renderBackup } from "./features/backup/view.ts";
+import type { ViewContext } from "./features/context.ts";
 import { startPwa } from "./pwa.ts";
 import { button } from "./ui/button.ts";
 import { confirmDialog } from "./ui/dialog.ts";
 import { isDirty, setDirty } from "./ui/dirty.ts";
 import { applyPendingFocus } from "./ui/focus.ts";
+import { capture, restore } from "./ui/snapshot.ts";
 
 const routes: RouteKey[] = ["home", "members", "expenses", "programme", "places", "backup"];
 const title = document.getElementById("app-title") as HTMLElement;
@@ -52,7 +48,7 @@ function parseHash(): { route: RouteKey | null; rest: string[] } {
 }
 
 function go(hash: string): void {
-  if (location.hash === hash) render();
+  if (location.hash === hash) void render();
   else location.hash = hash;
 }
 
@@ -60,19 +56,13 @@ function renderLanguage(): void {
   const t = gt();
   const select = el("select", { class: "select", attrs: { id: "lang-select", "aria-label": t.language.label } });
   for (const l of LANGS) {
+    // Each language is shown in its own script.
     const o = el("option", { text: t.language[l], attrs: { value: l } });
     o.selected = l === getLanguage();
+    o.lang = LANG_META[l].tag;
     select.append(o);
   }
-  select.addEventListener("change", async () => {
-    const next = select.value as Lang;
-    if (isDirty()) {
-      const c = gt().common;
-      const ok = await confirmDialog({ title: c.discardTitle, message: c.languageDiscard, confirmLabel: c.discard, destructive: true });
-      if (!ok) { select.value = getLanguage(); return; }
-    }
-    setLanguage(next);
-  });
+  select.addEventListener("change", () => setLanguage(select.value as Lang));
   lang.replaceChildren(icon("language"), select);
 }
 
@@ -88,34 +78,40 @@ function renderNav(active: RouteKey | null): void {
   );
 }
 
-const renderers: Partial<Record<RouteKey, (ctx: ViewContext) => Promise<HTMLElement>>> = {
-  home: renderHome,
-  members: renderMembers,
-  expenses: renderExpenses,
-  programme: renderProgramme,
-  places: renderPlaces,
-  backup: renderBackup,
+type Renderer = (ctx: ViewContext) => Promise<HTMLElement>;
+
+// Each screen's code is loaded the first time it is opened. The service worker precaches every file, so this works offline.
+const renderers: Record<RouteKey, () => Promise<Renderer>> = {
+  home: async () => (await import("./features/home/view.ts")).renderHome,
+  members: async () => (await import("./features/members/view.ts")).renderMembers,
+  expenses: async () => (await import("./features/expenses/view.ts")).renderExpenses,
+  programme: async () => (await import("./features/programme/view.ts")).renderProgramme,
+  places: async () => (await import("./features/places/view.ts")).renderPlaces,
+  backup: async () => (await import("./features/backup/view.ts")).renderBackup,
 };
 
+/** A spinner appears only if a screen takes longer than this, so quick updates never flash. */
+const SPINNER_AFTER_MS = 150;
 let renderToken = 0;
 
 async function renderView(route: RouteKey | null, rest: string[]): Promise<void> {
   const t = gt();
   const name = route ? t.nav[route] : t.states.notFound;
-  document.title = `${name} · ${t.appName}`;
-  const renderer = route ? renderers[route] : undefined;
-  if (!renderer) {
+  document.title = `${name}${t.common.sep}${t.appName}`;
+  const token = ++renderToken;
+  if (!route) {
     view.replaceChildren(emptyState(name, t.states.notFoundHint, "warning"));
     return;
   }
-  const token = ++renderToken;
-  view.replaceChildren(loadingState());
+  const spinner = setTimeout(() => { if (token === renderToken) view.replaceChildren(loadingState()); }, SPINNER_AFTER_MS);
   let content: HTMLElement;
   try {
-    content = await renderer({ rest, refresh: render, go });
+    const renderer = await renderers[route]();
+    content = await renderer({ rest, refresh: () => void render(), go });
   } catch (e) {
-    content = errorState(t.states.errorTitle, errorText(e), render);
+    content = errorState(t.states.errorTitle, errorText(e), () => void render());
   }
+  clearTimeout(spinner);
   if (token !== renderToken) return;
   // A re-render replaces the element that had focus; put focus back (or on the page) instead of losing it.
   const hadFocus = view.contains(document.activeElement) && document.activeElement !== view;
@@ -125,21 +121,31 @@ async function renderView(route: RouteKey | null, rest: string[]): Promise<void>
 
 let currentHash = location.hash;
 
-function render(): void {
-  renderToken++;
+function render(): Promise<void> {
   setDirty(false);
   currentHash = location.hash;
   const { route, rest } = parseHash();
-  document.documentElement.lang = getLanguage() === "en" ? "en" : "ur-Latn";
+  const { tag, dir } = langMeta();
+  document.documentElement.lang = tag;
+  document.documentElement.dir = dir;
   title.textContent = gt().appName;
   renderLanguage();
   renderStatus();
   renderNav(route);
-  void renderView(route, rest);
+  return renderView(route, rest);
 }
 
 loadLanguage();
-onLanguageChange(render);
+// Changing language rebuilds the screen in place: typed input, focus, scroll position and "unsaved" state survive.
+onLanguageChange(async () => {
+  const snapshot = capture(view);
+  const dirty = isDirty();
+  const onSelect = document.activeElement?.id === "lang-select";
+  await render();
+  restore(view, snapshot);
+  setDirty(dirty);
+  if (onSelect) document.getElementById("lang-select")?.focus();
+});
 let reverting = false;
 window.addEventListener("hashchange", async () => {
   if (reverting) { reverting = false; return; }
@@ -149,11 +155,12 @@ window.addEventListener("hashchange", async () => {
     const ok = await confirmDialog({ title: c.discardTitle, message: c.discardText, confirmLabel: c.discard, destructive: true });
     if (!ok) { reverting = true; location.hash = currentHash; return; }
   }
-  render();
-  view.focus();
+  window.scrollTo(0, 0);
+  view.focus({ preventScroll: true });
+  await render();
 });
 window.addEventListener("beforeunload", (e) => { if (isDirty()) e.preventDefault(); });
-render();
+void render();
 startPwa({
   onUpdateReady: (apply) => { applyUpdate = apply; renderStatus(); },
   onOnlineChange: (v) => { online = v; renderStatus(); },

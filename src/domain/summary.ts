@@ -1,5 +1,5 @@
 import type { Expense, ExpenseCategory, Member, ProgrammeActivity } from "../model/types.ts";
-import { isPresentAt } from "./eligibility.ts";
+import { isAwayAt, isPresentAt } from "./eligibility.ts";
 import { isAllocatable } from "./allocation.ts";
 import { computeBalances, findProblems } from "./ledger.ts";
 import { sortActivities } from "./timetable.ts";
@@ -11,13 +11,16 @@ export interface MemberStats {
   total: number;
   present: number;
   left: number;
+  /** Temporarily away. */
+  away: number;
   notYetJoined: number;
 }
 
 export function memberStats(members: readonly Member[], now: number): MemberStats {
   const present = members.filter((m) => isPresentAt(m, now)).length;
   const notYetJoined = members.filter((m) => m.joinAt > now).length;
-  return { total: members.length, present, left: members.length - present - notYetJoined, notYetJoined };
+  const away = members.filter((m) => isAwayAt(m, now)).length;
+  return { total: members.length, present, away, left: members.length - present - away - notYetJoined, notYetJoined };
 }
 
 export interface FinanceSummary {

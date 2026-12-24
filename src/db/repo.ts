@@ -1,4 +1,4 @@
-import type { Backend, BatchOp, StoreDef } from "./backend.ts";
+import type { Backend, BatchOp, IndexKey, StoreDef } from "./backend.ts";
 import { DbError } from "./errors.ts";
 import type { ValidationIssue } from "../model/validate.ts";
 
@@ -57,7 +57,7 @@ export class Repo<T extends { id: string }> {
     return this.toListing(await this.backend.getAll(this.def.name));
   }
 
-  async listBy(index: string, key: string | number): Promise<Listing<T>> {
+  async listBy(index: string, key: IndexKey): Promise<Listing<T>> {
     if (!this.def.indexes.includes(index)) throw new DbError("unknown", { store: this.def.name });
     return this.toListing(await this.backend.getByIndex(this.def.name, index, key));
   }
@@ -71,20 +71,12 @@ export class Repo<T extends { id: string }> {
 
   /**
    * Replaces an existing record; fails if it does not exist. When `expectedUpdatedAt` is given the stored record must
-   * still carry that timestamp, otherwise another tab/device changed it meanwhile (DbError "conflict"): no silent overwrite.
+   * still carry that timestamp (checked in the write transaction), otherwise another tab changed it: DbError "conflict".
    */
   async update(input: unknown, expectedUpdatedAt?: number): Promise<T> {
     const v = this.checked(input);
-    if (expectedUpdatedAt !== undefined) await this.assertUnchanged(v.id, expectedUpdatedAt);
-    await this.backend.replace(this.def.name, v);
+    await this.backend.batch([this.updateOp(v, expectedUpdatedAt)]);
     return v;
-  }
-
-  /** Throws "notFound" / "conflict" unless the stored record exists and still has `expectedUpdatedAt`. */
-  async assertUnchanged(id: string, expectedUpdatedAt: number): Promise<void> {
-    const raw = (await this.backend.get(this.def.name, id)) as { updatedAt?: unknown } | undefined;
-    if (raw === undefined) throw new DbError("notFound", { store: this.def.name, id });
-    if (raw.updatedAt !== expectedUpdatedAt) throw new DbError("conflict", { store: this.def.name, id });
   }
 
   /** Validated operations for Db.batch (atomic multi-record writes). */
@@ -92,8 +84,11 @@ export class Repo<T extends { id: string }> {
     return { op: "add", store: this.def.name, value: this.checked(input) };
   }
 
-  updateOp(input: unknown): BatchOp {
-    return { op: "replace", store: this.def.name, value: this.checked(input) };
+  updateOp(input: unknown, expectedUpdatedAt?: number): BatchOp {
+    return {
+      op: "replace", store: this.def.name, value: this.checked(input),
+      ...(expectedUpdatedAt === undefined ? {} : { expected: expectedUpdatedAt }),
+    };
   }
 
   clearOp(): BatchOp {

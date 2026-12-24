@@ -1,12 +1,13 @@
 import type { Jamaat, Member, Mulaqaat, Place } from "../model/types.ts";
 import type { ValidationIssue } from "../model/validate.ts";
 import { periodIssues } from "./periods.ts";
+import { normalizeDigits } from "../model/digits.ts";
 
 const COORD_RE = /^-?\d{1,3}(\.\d+)?$/;
 
 /** Strict decimal degrees ("12.5", "-77.25"). Returns null for blanks and anything else (no exponents, no spaces). */
 export function parseCoordinate(input: string): number | null {
-  const s = input.trim();
+  const s = normalizeDigits(input).trim();
   if (!COORD_RE.test(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
@@ -50,4 +51,15 @@ export function mulaqaatConflicts(
   issues.push(...periodIssues("at", m.at, "at", null, jamaat));
   if (m.personIds.some((id) => !members.some((x) => x.id === id))) issues.push({ field: "personIds", code: "notAMember" });
   return issues;
+}
+
+/** Planned visits (including overdue ones), soonest first. */
+export function plannedVisits(meetings: readonly Mulaqaat[]): Mulaqaat[] {
+  return meetings.filter((m) => m.status === "planned").sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+}
+
+/** Done visits that still carry a follow-up date, soonest first. */
+export function followUps(meetings: readonly Mulaqaat[]): Mulaqaat[] {
+  return meetings.filter((m) => m.status === "done" && m.followUpAt !== null)
+    .sort((a, b) => a.followUpAt! - b.followUpAt! || (a.id < b.id ? -1 : 1));
 }

@@ -6,19 +6,19 @@ Data lives in your browser (IndexedDB) and the app works offline once loaded. Li
 
 ## What it does
 
-- **Members**: Jamaat profile, members with join/leave date and time, late arrival and early departure flags.
-- **Ameer**: permanent and temporary appointments, full history, effective Ameer derived for any moment (the permanent appointment is never overwritten).
-- **Expenses**: food (by meals or by time present), general, transport (vehicle, fare or fuel), miscellaneous, personal or Jamaat treats, contributions, advances, reimbursements, settlements, refunds. Money is integer paise. Every split shows a line-by-line calculation you can check by hand.
+- **Members**: Jamaat profile, members with join/leave date and time, time away in between (for example gasht or a short trip), late arrival and early departure flags, and a per-member statement.
+- **Ameer**: permanent and temporary appointments, full history, effective Ameer derived for any moment (the permanent appointment is never overwritten). Appointments take an optional reason, a temporary one can be ended early, and you can look up who was Ameer at a chosen time.
+- **Expenses**: food (by meals or by time present), general, transport (vehicle, fare or fuel), miscellaneous, personal or Jamaat treats, contributions, advances, reimbursements, settlements, refunds. Money is integer paise. Every split shows a line-by-line calculation you can check by hand. An expense that closely matches an existing one asks before saving.
 - **Ledger**: balances for each member and the Jamaat fund (always sum to zero), rules that block double settlement, over-refund and over-reimbursement, and an append-only change history.
-- **Programme**: editable timetable (22 standard activities available), drag-and-drop and Move Up/Down, manual order independent of time, overlap warnings.
-- **Places**: masjid, musalla, aashu khana or custom, with coordinates, zimmedar, phone, address, an external map link, and recorded mulaqaat.
+- **Programme**: a timetable for each day (22 standard activities available), reusable day templates, drag-and-drop and Move Up/Down, manual order independent of time, warnings for overlaps and for a member booked twice.
+- **Places**: masjid, musalla, aashu khana or custom, with coordinates, zimmedar, phone, address, an external map link, and mulaqaat that can be planned, marked done and followed up.
 - **Backup**: JSON export, validated import, replace or merge restore.
 - **PWA**: installable, offline after first load, update prompt that never reloads on its own.
-- English and concise Roman English (all text lives in `src/guitext.ts`).
+- English, concise Roman English and Urdu (right-to-left). All text lives in `src/guitext.ts`; switching language keeps the screen and typed input.
 
 ## Commands
 
-Node 24+ and a `tsc` on your PATH (TypeScript 5.9; install with `npm install --global typescript@5.9.2`). There are no npm dependencies.
+Node 24+. Run `npm ci` once: it installs the pinned TypeScript compiler, the only build-time dependency. Nothing from `node_modules` is shipped.
 
 | Command | What it does |
 |---|---|
@@ -27,19 +27,21 @@ Node 24+ and a `tsc` on your PATH (TypeScript 5.9; install with `npm install --g
 | `npm test` | unit tests (`node --test`, TypeScript run directly) |
 | `npm run check:text` | fails on hard-coded UI text and unsafe DOM/JS sinks outside `src/guitext.ts` |
 | `npm run check:dist` | verifies the built site: relative paths, CSP, manifest, service-worker precache list |
-| `npm run audit:ui` | headless-Chrome audit: layouts at 8 sizes, tap targets, contrast, labels, keyboard, dialogs (`AUDIT_QUICK=1` for fewer sizes) |
+| `npm run audit:ui` | headless-Chrome audit: layouts at 8 sizes, light, dark and Urdu right-to-left, tap targets, contrast, labels, keyboard, dialogs (`AUDIT_QUICK=1` for fewer sizes) |
 | `npm run smoke:ui` | headless-Chrome end-to-end run of the real UI, including offline reload |
+| `npm run perf:ui` | screen timings with a slowed CPU and large synthetic data (see `docs/PERF.md`) |
 | `npm run verify:live` | checks the deployed GitHub Pages site and compares its build with local `dist/` (needs network) |
 
-`audit:ui`, `smoke:ui` and `verify:live` need Chrome or Chromium (set `CHROME=/path/to/binary` if it is not on PATH).
+`audit:ui`, `smoke:ui`, `perf:ui` and `verify:live` need Chrome or Chromium (set `CHROME=/path/to/binary` if it is not on PATH).
 
 ## Layout
 
 ```
 index.html, styles/, icons/      static shell (no inline script or style: strict CSP)
-src/guitext.ts                   ALL user-facing text (en + roman); types make a missing translation a compile error
+src/guitext.ts                   ALL user-facing text (en, roman, ur); types make a missing translation a compile error
 src/model/                       types and validation (pure)
-src/domain/                      business rules (pure): money, eligibility, allocation, ledger, ameer, timetable, summary...
+src/domain/                      business rules (pure): money, eligibility, allocation, ledger, statement, ameer, timetable...
+src/utils/                       shared locale-aware formatting
 src/db/                          IndexedDB layer: versioned migrations, validated repos, atomic batches
 src/features/<module>/           service (rules + storage) and view (DOM) per module
 src/backup/                      export, parse/validate, merge/replace restore
@@ -72,20 +74,17 @@ Your data is stored **only in this browser on this device**. It is not synced to
 - To move to another device: download a backup on the old one, then restore it on the new one.
 - Restores are all-or-nothing: if a write fails, the existing data is untouched.
 
+Backups made by earlier versions still import; missing fields are filled in while reading the file.
+
 ## Known limitations
 
 - Single device, single Jamaat profile; no sync or multi-user editing (a stale edit from another tab is refused, not merged).
-- Attendance is one join/leave interval per member (no temporary absences).
 - Programme activities cannot span midnight; the standard activity times are placeholders to edit.
 - Expense dates are not restricted to the Jamaat period; allocation uses the expense date and member presence at that moment.
-- The `allocations` store is reserved: splits are derived on demand and are not persisted.
-- Roman English wording has not been reviewed by a native speaker.
+- Splits are derived from the saved records each time; there is no stored snapshot of a split.
+- **The Urdu and Roman English wording has not been reviewed by a native reader.**
 - The security headers a server would set (e.g. `frame-ancestors`) cannot be set on GitHub Pages; the CSP is delivered via `<meta>`.
 
 ## Manual checks that automation cannot cover
 
-- Install the PWA on an Android phone and on an iPhone/iPad (Add to Home Screen) and open it in airplane mode.
-- Touch drag-and-drop in the programme on a real touch screen.
-- Screen reader pass (TalkBack, VoiceOver, NVDA): forms, dialogs, the toast announcements, Move Up/Down.
-- Roman English wording review.
-- Printing/exporting a backup file and restoring it on a second real device.
+See the checklist in [docs/RELEASE.md](docs/RELEASE.md).

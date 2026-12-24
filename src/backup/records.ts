@@ -1,5 +1,5 @@
 import type {
-  Allocation, AmeerAppointment, AuditEntry, Expense, Jamaat, Member, Mulaqaat, Place, ProgrammeActivity,
+  AmeerAppointment, AuditEntry, Expense, Jamaat, Member, Mulaqaat, Place, ProgrammeActivity, ProgrammeTemplate,
 } from "../model/types.ts";
 import { STORE_NAMES, type Db, type StoreName } from "../db/index.ts";
 
@@ -10,8 +10,8 @@ export interface Records {
   places: Place[];
   appointments: AmeerAppointment[];
   expenses: Expense[];
-  allocations: Allocation[];
   activities: ProgrammeActivity[];
+  templates: ProgrammeTemplate[];
   mulaqaat: Mulaqaat[];
   audit: AuditEntry[];
 }
@@ -19,7 +19,7 @@ export interface Records {
 export type Counts = Record<StoreName, number>;
 
 export function emptyRecords(): Records {
-  return { jamaats: [], members: [], places: [], appointments: [], expenses: [], allocations: [], activities: [], mulaqaat: [], audit: [] };
+  return { jamaats: [], members: [], places: [], appointments: [], expenses: [], activities: [], templates: [], mulaqaat: [], audit: [] };
 }
 
 export function countRecords(r: Records): Counts {

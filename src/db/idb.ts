@@ -1,4 +1,4 @@
-import type { Backend, BatchOp } from "./backend.ts";
+import type { Backend, BatchOp, IndexKey } from "./backend.ts";
 import { DbError, toDbError } from "./errors.ts";
 import { DB_NAME, DB_VERSION, runMigrations } from "./migrations.ts";
 
@@ -41,7 +41,7 @@ class IdbBackend implements Backend {
     return (await this.run(store, "readonly", (s) => s.getAll())) ?? [];
   }
 
-  async getByIndex(store: string, index: string, key: string | number): Promise<unknown[]> {
+  async getByIndex(store: string, index: string, key: IndexKey): Promise<unknown[]> {
     return (await this.run(store, "readonly", (s) => s.index(index).getAll(key))) ?? [];
   }
 
@@ -49,20 +49,6 @@ class IdbBackend implements Backend {
     await this.run(store, "readwrite", (s, _tx, fail) => {
       const req = s.add(value);
       req.onerror = () => fail(toDbError(req.error));
-    });
-  }
-
-  async replace(store: string, value: { id: string }): Promise<void> {
-    await this.run(store, "readwrite", (s, tx, fail) => {
-      const probe = s.getKey(value.id);
-      probe.onsuccess = () => {
-        if (probe.result === undefined) {
-          fail(new DbError("notFound", { store, id: value.id }));
-          tx.abort();
-        } else {
-          s.put(value);
-        }
-      };
     });
   }
 
@@ -93,9 +79,12 @@ class IdbBackend implements Backend {
           req.onsuccess = () => step(i + 1);
           req.onerror = () => abort(toDbError(req.error));
         } else if (o.op === "replace") {
-          const probe = store.getKey(o.value.id);
+          const probe = store.get(o.value.id);
           probe.onsuccess = () => {
-            if (probe.result === undefined) { abort(new DbError("notFound", { store: o.store, id: o.value.id })); return; }
+            const at = { store: o.store, id: o.value.id };
+            const found = probe.result as { updatedAt?: unknown } | undefined;
+            if (found === undefined) { abort(new DbError("notFound", at)); return; }
+            if (o.expected !== undefined && found.updatedAt !== o.expected) { abort(new DbError("conflict", at)); return; }
             const put = store.put(o.value);
             put.onsuccess = () => step(i + 1);
           };

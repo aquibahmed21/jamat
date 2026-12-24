@@ -15,16 +15,27 @@ const PATHS = {
   check: "M5 12l5 5 9-10",
   warning: "M12 3l10 18H2zM12 10v5M12 18v.01",
   info: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v6M12 7.5v.01",
+  back: "M19 12H5M11 6l-6 6 6 6",
+  prev: "M15 6l-6 6 6 6",
+  next: "M9 6l6 6-6 6",
+  wallet: "M3 7a2 2 0 012-2h13v4M3 7v10a2 2 0 002 2h16V9H5a2 2 0 01-2-2zM16 14h.01",
+  history: "M3 12a9 9 0 109-9 9 9 0 00-7 3.5M5 3v4h4M12 8v5l3 2",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  statement: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5",
+  map: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
   language: "M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
 } as const;
 
 export type IconName = keyof typeof PATHS;
 const NS = "http://www.w3.org/2000/svg";
 
+/** Icons that point somewhere are mirrored in right-to-left layouts; the rest are not. */
+const DIRECTIONAL: ReadonlySet<IconName> = new Set(["back", "prev", "next"]);
+
 export function icon(name: IconName): SVGSVGElement {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("class", "icon");
+  svg.setAttribute("class", DIRECTIONAL.has(name) ? "icon icon-dir" : "icon");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
   const path = document.createElementNS(NS, "path");

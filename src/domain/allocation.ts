@@ -32,7 +32,7 @@ export const ALLOC_ERRORS = [
 export type AllocError = (typeof ALLOC_ERRORS)[number];
 export type AllocMethod = "equal" | "meal" | "duration" | "personal";
 
-export type AllocMember = Pick<Member, "id" | "joinAt" | "leaveAt">;
+export type AllocMember = Pick<Member, "id" | "joinAt" | "leaveAt"> & Partial<Pick<Member, "absences">>;
 export type AllocExpense = Pick<
   Expense,
   "category" | "amountPaise" | "date" | "payerId" | "paymentSource" | "participantIds" | "foodBasis" | "treatKind" | "mealTimes" | "periodFrom" | "periodTo"

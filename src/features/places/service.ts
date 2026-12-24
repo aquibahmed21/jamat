@@ -3,10 +3,11 @@ import { DbError } from "../../db/errors.ts";
 import type { Mulaqaat, Place } from "../../model/types.ts";
 import { validateMulaqaat, validatePlace, type Result } from "../../model/validate.ts";
 import { mulaqaatConflicts, placeConflicts } from "../../domain/places.ts";
+import { compareNames } from "../../utils/format.ts";
 
 export async function loadPlaces(db: Db) {
   const l = await db.places.list();
-  return { items: [...l.items].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1)), malformed: l.malformed };
+  return { items: [...l.items].sort((a, b) => compareNames(a.name, b.name) || (a.id < b.id ? -1 : 1)), malformed: l.malformed };
 }
 
 export async function savePlace(db: Db, input: unknown, isNew: boolean, expectedUpdatedAt?: number): Promise<Result<Place>> {
@@ -42,6 +43,14 @@ export async function saveMulaqaat(db: Db, input: unknown, isNew: boolean, expec
   if (isNew) await db.mulaqaat.add(v.value);
   else await db.mulaqaat.update(v.value, expectedUpdatedAt);
   return v;
+}
+
+/** A planned visit happened. A visit marked before its planned time is recorded at the time it was marked. */
+export async function markVisitDone(db: Db, id: string, now: number = Date.now()): Promise<void> {
+  const current = await db.mulaqaat.get(id);
+  if (!current) throw new DbError("notFound", { store: "mulaqaat", id });
+  await db.mulaqaat.update(
+    { ...current, status: "done", at: Math.min(current.at, now), updatedAt: Math.max(current.createdAt, now) }, current.updatedAt);
 }
 
 export async function deleteMulaqaat(db: Db, id: string): Promise<void> {

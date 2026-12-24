@@ -57,9 +57,9 @@ test("file layout: identifies the app, format and schema; filename is sortable",
   const raw = JSON.parse(exp.text);
   assert.equal(raw.app, BACKUP_APP);
   assert.equal(raw.format, BACKUP_FORMAT);
-  assert.equal(raw.schemaVersion, 2);
+  assert.equal(raw.schemaVersion, 4);
   assert.equal(raw.exportedAt, NOW);
-  assert.deepEqual(Object.keys(raw.data), ["jamaats", "members", "places", "appointments", "expenses", "allocations", "activities", "mulaqaat", "audit"]);
+  assert.deepEqual(Object.keys(raw.data), ["jamaats", "members", "places", "appointments", "expenses", "activities", "templates", "mulaqaat", "audit"]);
   assert.match(backupFilename(new Date(2030, 0, 2, 3, 4).getTime()), /^jamat-backup-20300102-0304\.json$/);
 });
 
@@ -76,20 +76,20 @@ test("export skips damaged stored records and reports how many", async () => {
 test("rejects non-JSON, wrong shape, wrong app, oversized input", () => {
   assert.deepEqual(issueCodes(parseBackup("")), ["notJson"]);
   assert.deepEqual(issueCodes(parseBackup("{not json")), ["notJson"]);
-  for (const bad of ["null", "[]", "5", '"x"', "{}", '{"app":"other","format":1,"schemaVersion":2,"exportedAt":1,"data":{}}', '{"app":"jamat","data":[]}']) {
+  for (const bad of ["null", "[]", "5", '"x"', "{}", '{"app":"other","format":1,"schemaVersion":4,"exportedAt":1,"data":{}}', '{"app":"jamat","data":[]}']) {
     assert.deepEqual(issueCodes(parseBackup(bad)), ["notBackup"], bad);
   }
   assert.deepEqual(issueCodes(parseBackup("x".repeat(25_000_001))), ["tooLarge"]);
 });
 
 const file = (over: object = {}, data: object = {}) =>
-  JSON.stringify({ app: "jamat", format: 1, schemaVersion: 2, exportedAt: f.T0, data: { jamaats: [f.jamaat()], ...data }, ...over });
+  JSON.stringify({ app: "jamat", format: 1, schemaVersion: 4, exportedAt: f.T0, data: { jamaats: [f.jamaat()], ...data }, ...over });
 
 test("version handling: newer format/schema refused, older schema accepted with a warning", () => {
   assert.deepEqual(issueCodes(parseBackup(file({ format: 2 }))), ["unsupportedFormat"]);
   assert.deepEqual(issueCodes(parseBackup(file({ format: 0 }))), ["unsupportedFormat"]);
   assert.deepEqual(issueCodes(parseBackup(file({ format: "1" }))), ["unsupportedFormat"]);
-  assert.deepEqual(issueCodes(parseBackup(file({ schemaVersion: 3 }))), ["newerSchema"]);
+  assert.deepEqual(issueCodes(parseBackup(file({ schemaVersion: 5 }))), ["newerSchema"]);
   assert.deepEqual(issueCodes(parseBackup(file({ schemaVersion: 0 }))), ["notBackup"]);
   assert.deepEqual(issueCodes(parseBackup(file({ exportedAt: -1 }))), ["notBackup"]);
   const old = parseBackup(file({ schemaVersion: 1 }));

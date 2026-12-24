@@ -1,8 +1,8 @@
 import { getDb, type Db } from "../../db/index.ts";
 import { fmt, gt } from "../../guitext.ts";
-import { PLACE_TYPES, type Jamaat, type Member, type Mulaqaat, type Place } from "../../model/types.ts";
+import { PLACE_TYPES, VISIT_STATUSES, type Jamaat, type Member, type Mulaqaat, type Place } from "../../model/types.ts";
 import { newId } from "../../model/id.ts";
-import { mapUrl, parseCoordinate, telHref } from "../../domain/places.ts";
+import { followUps, mapUrl, parseCoordinate, plannedVisits, telHref } from "../../domain/places.ts";
 import { button } from "../../ui/button.ts";
 import { formatDateTime, fromInputValue, toInputValue } from "../../ui/datetime.ts";
 import { alertDialog, confirmDialog } from "../../ui/dialog.ts";
@@ -12,9 +12,11 @@ import { errorText } from "../../ui/errors.ts";
 import { checkGroup, field, selectField } from "../../ui/form.ts";
 import { icon } from "../../ui/icons.ts";
 import { emptyState } from "../../ui/states.ts";
+import { actionButton, addButton, badge, bdi, list, meta, notFound, onAction, pageHead, row, rowActions, section } from "../../ui/page.ts";
+import { joinList } from "../../utils/format.ts";
 import { listMembers, loadJamaat } from "../members/service.ts";
-import type { ViewContext } from "../members/view.ts";
-import { deleteMulaqaat, deletePlace, loadMulaqaat, loadPlaces, savePlace, saveMulaqaat } from "./service.ts";
+import type { ViewContext } from "../context.ts";
+import { deleteMulaqaat, deletePlace, loadMulaqaat, loadPlaces, markVisitDone, savePlace, saveMulaqaat } from "./service.ts";
 import { notify } from "../../ui/toast.ts";
 
 const LIST = "#/places";
@@ -23,14 +25,13 @@ const MEET = "#/places/mulaqaat";
 export async function renderPlaces(ctx: ViewContext): Promise<HTMLElement> {
   const db = await getDb();
   const places = await loadPlaces(db);
-  const [section, a, b] = ctx.rest;
-  const missing = () => emptyState(gt().states.notFound, gt().states.notFoundHint, "warning");
+  const [part, a, b] = ctx.rest;
 
-  if (section !== "mulaqaat") {
-    if (section === "new") return placeForm(ctx, db, null);
-    if (section === "edit") {
+  if (part !== "mulaqaat") {
+    if (part === "new") return placeForm(ctx, db, null);
+    if (part === "edit") {
       const current = places.items.find((p) => p.id === a);
-      return current ? placeForm(ctx, db, current) : missing();
+      return current ? placeForm(ctx, db, current) : notFound();
     }
     return placeList(ctx, db, places.items);
   }
@@ -46,7 +47,7 @@ export async function renderPlaces(ctx: ViewContext): Promise<HTMLElement> {
   if (a === "new") return meetingForm(ctx, db, jamaat, members.items, places.items, null);
   if (a === "edit") {
     const current = meetings.items.find((m) => m.id === b);
-    return current ? meetingForm(ctx, db, jamaat, members.items, places.items, current) : missing();
+    return current ? meetingForm(ctx, db, jamaat, members.items, places.items, current) : notFound();
   }
   return meetingList(ctx, db, members.items, places.items, meetings.items);
 }
@@ -54,18 +55,19 @@ export async function renderPlaces(ctx: ViewContext): Promise<HTMLElement> {
 function tabs(ctx: ViewContext, active: "places" | "mulaqaat"): HTMLElement {
   const t = gt().places;
   const tab = (label: string, hash: string, on: boolean) => {
-    const b = button({ label, variant: on ? "primary" : "secondary", onClick: () => ctx.go(hash) });
+    const b = button({ label, variant: on ? "primary" : "ghost", onClick: () => ctx.go(hash) });
     if (on) b.setAttribute("aria-current", "page");
     return b;
   };
-  return el("div", { class: "actions tabs" }, tab(t.tabPlaces, LIST, active === "places"), tab(t.tabMulaqaat, MEET, active === "mulaqaat"));
+  return el("div", { class: "segmented" }, tab(t.tabPlaces, LIST, active === "places"), tab(t.tabMulaqaat, MEET, active === "mulaqaat"));
 }
 
 function placeList(ctx: ViewContext, db: Db, places: Place[]): HTMLElement {
   const t = gt().places;
   const c = gt().common;
 
-  const remove = async (p: Place) => {
+  const remove = async (id: string) => {
+    const p = places.find((x) => x.id === id)!;
     const ok = await confirmDialog({
       title: t.deleteTitle, message: fmt(t.deleteText, { name: p.name }), confirmLabel: c.delete, destructive: true,
     });
@@ -74,35 +76,34 @@ function placeList(ctx: ViewContext, db: Db, places: Place[]): HTMLElement {
     ctx.refresh();
   };
 
-  const row = (p: Place) => {
+  const item = (p: Place) => {
     const map = mapUrl(p);
     const tel = telHref(p.phone);
-    const typeLabel = p.type === "other" ? p.customType : t.types[p.type];
-    return el("li", { class: "row" },
-      el("div", { class: "row-main" },
-        el("strong", { text: p.name }),
-        el("div", { class: "badges" }, el("span", { class: "badge badge-muted", text: typeLabel })),
-        p.zimmedar ? el("div", { class: "muted small", text: `${t.zimmedar}: ${p.zimmedar}` }) : null,
-        tel ? el("div", { class: "small" }, el("a", { text: p.phone, attrs: { href: tel } })) : null,
-        p.address ? el("div", { class: "muted small", text: p.address }) : null,
-        p.notes ? el("div", { class: "muted small", text: p.notes }) : null,
-        map
-          ? el("div", {}, el("a", { class: "btn btn-secondary", attrs: { href: map, target: "_blank", rel: "noopener noreferrer" } },
-              icon("places"), el("span", { text: t.openMap })))
-          : null,
-      ),
-      el("div", { class: "row-actions" },
-        button({ label: `${c.edit}: ${p.name}`, icon: "edit", iconOnly: true, onClick: () => ctx.go(`${LIST}/edit/${p.id}`) }),
-        button({ label: `${c.delete}: ${p.name}`, icon: "delete", iconOnly: true, onClick: () => void remove(p) }),
-      ),
-    );
+    return row(p.id, [
+      el("strong", {}, bdi(p.name)),
+      el("div", { class: "badges" }, badge(p.type === "other" ? p.customType : t.types[p.type], "muted")),
+      p.zimmedar ? meta(fmt(c.labeled, { label: t.zimmedar, value: p.zimmedar })) : null,
+      p.address ? meta(bdi(p.address)) : null,
+      p.notes ? meta(bdi(p.notes)) : null,
+      tel || map
+        ? el("div", { class: "links" },
+            tel ? el("a", { text: p.phone, attrs: { href: tel, dir: "ltr" } }) : null,
+            map
+              ? el("a", { class: "btn btn-secondary", attrs: { href: map, target: "_blank", rel: "noopener noreferrer" } },
+                  icon("map"), el("span", { text: t.openMap }))
+              : null)
+        : null,
+    ], rowActions(
+      actionButton("edit", { label: `${c.edit}: ${p.name}`, icon: "edit" }),
+      actionButton("delete", { label: `${c.delete}: ${p.name}`, icon: "delete" }),
+    ));
   };
 
   return el("div", { class: "stack" },
-    el("div", { class: "toolbar" }, el("h2", { text: t.title }),
-      button({ label: t.add, icon: "plus", variant: "primary", onClick: () => ctx.go(`${LIST}/new`) })),
-    tabs(ctx, "places"),
-    places.length === 0 ? emptyState(t.emptyTitle, t.emptyHint, "places") : el("ul", { class: "list" }, ...places.map(row)),
+    pageHead(t.title, null, tabs(ctx, "places"), addButton(t.add, () => ctx.go(`${LIST}/new`))),
+    places.length === 0
+      ? emptyState(t.emptyTitle, t.emptyHint, "places")
+      : onAction(list(places.map(item), "cards"), { edit: (id) => ctx.go(`${LIST}/edit/${id}`), delete: (id) => void remove(id) }),
   );
 }
 
@@ -156,10 +157,12 @@ function placeForm(ctx: ViewContext, db: Db, current: Place | null): HTMLElement
 function meetingList(ctx: ViewContext, db: Db, members: Member[], places: Place[], meetings: Mulaqaat[]): HTMLElement {
   const t = gt().places;
   const c = gt().common;
+  const now = Date.now();
   const placeName = (id: string) => places.find((p) => p.id === id)?.name ?? "";
   const personName = (id: string) => members.find((m) => m.id === id)?.name ?? "";
 
-  const remove = async (m: Mulaqaat) => {
+  const remove = async (id: string) => {
+    const m = meetings.find((x) => x.id === id)!;
     const ok = await confirmDialog({
       title: t.mDeleteTitle, message: fmt(t.mDeleteText, { place: placeName(m.placeId) }), confirmLabel: c.delete, destructive: true,
     });
@@ -167,29 +170,45 @@ function meetingList(ctx: ViewContext, db: Db, members: Member[], places: Place[
     try { await deleteMulaqaat(db, m.id); notify(c.deleted); } catch (e) { await alertDialog(t.cannotDelete, errorText(e)); }
     ctx.refresh();
   };
+  const done = async (id: string) => {
+    try { await markVisitDone(db, id); notify(c.saved); } catch (e) { await alertDialog(t.tabMulaqaat, errorText(e)); }
+    ctx.refresh();
+  };
 
-  const row = (m: Mulaqaat) =>
-    el("li", { class: "row" },
-      el("div", { class: "row-main" },
-        el("strong", { text: placeName(m.placeId) }),
-        el("div", { class: "muted small", text: formatDateTime(m.at) }),
-        m.personIds.length > 0 ? el("div", { class: "small", text: m.personIds.map(personName).join(", ") }) : null,
-        m.notes ? el("div", { class: "muted small", text: m.notes }) : null,
-      ),
-      el("div", { class: "row-actions" },
-        button({ label: `${c.edit}: ${placeName(m.placeId)}`, icon: "edit", iconOnly: true, onClick: () => ctx.go(`${MEET}/edit/${m.id}`) }),
-        button({ label: `${c.delete}: ${placeName(m.placeId)}`, icon: "delete", iconOnly: true, onClick: () => void remove(m) }),
-      ),
-    );
+  const item = (m: Mulaqaat) => {
+    const planned = m.status === "planned";
+    const follow = m.followUpAt === null ? "" : fmt(t.followUpOn, { when: formatDateTime(m.followUpAt) });
+    return row(m.id, [
+      el("strong", {}, bdi(placeName(m.placeId))),
+      el("div", { class: "badges" },
+        badge(t.statuses[m.status], planned ? "warn" : "ok"),
+        planned && m.at < now ? badge(t.overdue, "warn") : null),
+      meta(formatDateTime(m.at)),
+      m.personIds.length > 0 ? meta(joinList(m.personIds.map(personName))) : null,
+      m.notes ? meta(bdi(m.notes)) : null,
+      follow ? meta(follow) : null,
+      m.followUpNote ? meta(bdi(m.followUpNote)) : null,
+      planned ? el("div", {}, actionButton("done", { label: t.markDone, icon: "check", iconOnly: false, variant: "secondary" })) : null,
+    ], rowActions(
+      actionButton("edit", { label: `${c.edit}: ${placeName(m.placeId)}`, icon: "edit" }),
+      actionButton("delete", { label: `${c.delete}: ${placeName(m.placeId)}`, icon: "delete" }),
+    ));
+  };
+  const group = (title: string, items: Mulaqaat[]) => items.length === 0 ? null : section(title,
+    onAction(list(items.map(item), "cards"), {
+      edit: (id) => ctx.go(`${MEET}/edit/${id}`), delete: (id) => void remove(id), done: (id) => void done(id),
+    }));
 
-  const add = button({
-    label: t.mAdd, icon: "plus", variant: "primary",
-    onClick: () => (places.length === 0 ? void alertDialog(t.tabMulaqaat, t.mNeedPlace) : ctx.go(`${MEET}/new`)),
-  });
+  const planned = plannedVisits(meetings);
+  const follow = followUps(meetings);
+  const rest = meetings.filter((m) => m.status === "done" && m.followUpAt === null);
+  const add = addButton(t.mAdd, () => (places.length === 0 ? void alertDialog(t.tabMulaqaat, t.mNeedPlace) : ctx.go(`${MEET}/new`)));
   return el("div", { class: "stack" },
-    el("div", { class: "toolbar" }, el("h2", { text: t.tabMulaqaat }), add),
-    tabs(ctx, "mulaqaat"),
-    meetings.length === 0 ? emptyState(t.mEmptyTitle, t.mEmptyHint, "members") : el("ul", { class: "list" }, ...meetings.map(row)),
+    pageHead(t.tabMulaqaat, null, tabs(ctx, "mulaqaat"), add),
+    meetings.length === 0 ? emptyState(t.mEmptyTitle, t.mEmptyHint, "members") : null,
+    group(t.upcoming, planned),
+    group(t.followUps, follow),
+    group(t.allVisits, rest),
   );
 }
 
@@ -202,9 +221,15 @@ function meetingForm(
       label: t.mPlace, required: true, value: current?.placeId ?? places[0]?.id,
       options: places.map((p) => ({ value: p.id, label: p.name })),
     }),
+    status: selectField({
+      label: t.status, required: true, value: current?.status ?? "done",
+      options: VISIT_STATUSES.map((k) => ({ value: k, label: t.statuses[k] })),
+    }),
     at: field({ label: t.mAt, type: "datetime-local", required: true, value: toInputValue(current?.at ?? Date.now()) }),
+    followUpAt: field({ label: t.followUpAt, type: "datetime-local", value: current?.followUpAt == null ? "" : toInputValue(current.followUpAt) }),
     personIds: checkGroup({ label: t.mPeople, options: members.map((m) => ({ value: m.id, label: m.name })), selected: current?.personIds }),
     notes: field({ label: t.mNotes, multiline: true, value: current?.notes ?? "" }),
+    followUpNote: field({ label: t.followUpNote, multiline: true, value: current?.followUpNote ?? "" }),
   };
   const id = current?.id ?? newId();
   const createdAt = current?.createdAt ?? Date.now();
@@ -217,6 +242,9 @@ function meetingForm(
       at: fromInputValue(fields.at.input.value),
       personIds: fields.personIds.values(),
       notes: fields.notes.input.value,
+      status: fields.status.input.value,
+      followUpAt: fromInputValue(fields.followUpAt.input.value),
+      followUpNote: fields.followUpNote.input.value,
       createdAt, updatedAt: Math.max(createdAt, Date.now()),
     }),
     save: (input) => saveMulaqaat(db, input, current === null, current?.updatedAt),

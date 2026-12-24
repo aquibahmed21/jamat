@@ -4,6 +4,7 @@ import type { Jamaat, Member } from "../../model/types.ts";
 import { validateJamaat, validateMember, type Result } from "../../model/validate.ts";
 import { findProblems, newProblems } from "../../domain/ledger.ts";
 import { jamaatConflicts, memberConflicts } from "../../domain/members.ts";
+import { compareNames } from "../../utils/format.ts";
 
 /** The app manages a single Jamaat profile. */
 export async function loadJamaat(db: Db): Promise<{ jamaat: Jamaat | null; malformed: number }> {
@@ -46,7 +47,9 @@ export async function saveMember(db: Db, input: unknown, isNew: boolean, expecte
     const added = newProblems(findProblems(expenses, siblings.items), findProblems(expenses, after));
     if (added.length > 0) {
       const before = siblings.items.find((m) => m.id === v.value.id);
-      issues.push({ field: before?.joinAt !== v.value.joinAt ? "joinAt" : "leaveAt", code: "ledgerConflict" });
+      const field = before?.joinAt !== v.value.joinAt ? "joinAt"
+        : before.leaveAt !== v.value.leaveAt ? "leaveAt" : "absences";
+      issues.push({ field, code: "ledgerConflict" });
     }
   }
   if (issues.length > 0) return { ok: false, issues };
@@ -58,18 +61,18 @@ export async function saveMember(db: Db, input: unknown, isNew: boolean, expecte
 /** Number of other records that point at this member. */
 export async function memberUsage(db: Db, memberId: string): Promise<number> {
   const has = (ids: readonly string[]) => ids.includes(memberId);
-  const [appts, expenses, allocs, acts, meets] = await Promise.all([
+  const [appts, expenses, acts, temps, meets] = await Promise.all([
     db.appointments.listBy("memberId", memberId),
     db.expenses.list(),
-    db.allocations.list(),
     db.activities.list(),
+    db.templates.list(),
     db.mulaqaat.list(),
   ]);
   return (
     appts.items.length +
     expenses.items.filter((e) => e.payerId === memberId || e.counterpartyId === memberId || has(e.participantIds)).length +
-    allocs.items.filter((a) => a.beneficiaryId === memberId || a.owedById === memberId || a.bearerId === memberId).length +
     acts.items.filter((a) => has(a.responsibleIds)).length +
+    temps.items.filter((t) => t.items.some((i) => has(i.responsibleIds))).length +
     meets.items.filter((m) => has(m.personIds)).length
   );
 }
@@ -82,13 +85,14 @@ export async function deleteMember(db: Db, id: string): Promise<void> {
 
 /** Deletes the Jamaat and its members, unless other records still belong to the Jamaat. */
 export async function deleteJamaat(db: Db, id: string): Promise<void> {
-  const [appts, expenses, acts, meets] = await Promise.all([
+  const [appts, expenses, acts, temps, meets] = await Promise.all([
     db.appointments.listBy("jamaatId", id),
     db.expenses.listBy("jamaatId", id),
     db.activities.listBy("jamaatId", id),
+    db.templates.listBy("jamaatId", id),
     db.mulaqaat.listBy("jamaatId", id),
   ]);
-  const linked = [appts, expenses, acts, meets].some((l) => l.items.length + l.malformed.length > 0);
+  const linked = [appts, expenses, acts, temps, meets].some((l) => l.items.length + l.malformed.length > 0);
   if (linked) throw new DbError("inUse", { store: "jamaats", id });
   const members = await db.members.listBy("jamaatId", id);
   for (const m of members.items) if ((await memberUsage(db, m.id)) > 0) throw new DbError("inUse", { store: "members", id: m.id });
@@ -99,5 +103,5 @@ export async function deleteJamaat(db: Db, id: string): Promise<void> {
 /** Members of a Jamaat in a stable, name-based order (store order is by random id). */
 export async function listMembers(db: Db, jamaatId: string) {
   const l = await db.members.listBy("jamaatId", jamaatId);
-  return { items: [...l.items].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1)), malformed: l.malformed };
+  return { items: [...l.items].sort((a, b) => compareNames(a.name, b.name) || (a.id < b.id ? -1 : 1)), malformed: l.malformed };
 }

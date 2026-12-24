@@ -13,7 +13,8 @@ import { el, uid } from "../../ui/dom.ts";
 import { errorText } from "../../ui/errors.ts";
 import { selectField } from "../../ui/form.ts";
 import { finishTable } from "../../ui/table.ts";
-import type { ViewContext } from "../members/view.ts";
+import type { ViewContext } from "../context.ts";
+import { pageHead, panel, cell } from "../../ui/page.ts";
 
 function sectionName(store: string): string {
   const names = gt().backup.sections as Record<string, string>;
@@ -39,10 +40,9 @@ export async function renderBackup(ctx: ViewContext): Promise<HTMLElement> {
   const status = el("div", { class: "stack", attrs: { "aria-live": "polite" } });
   const preview = el("div", { class: "stack" });
 
-  const exportCard = el("section", { class: "card stack" },
-    el("h2", { text: t.exportTitle }),
+  const exportCard = panel(t.exportTitle,
     el("p", { class: "muted", text: t.exportText }),
-    el("div", { class: "actions" }, button({
+    el("div", {}, button({
       label: t.exportButton, icon: "backup", variant: "primary",
       onClick: async () => {
         try {
@@ -71,18 +71,16 @@ export async function renderBackup(ctx: ViewContext): Promise<HTMLElement> {
     preview.replaceChildren(await previewFor(ctx, db, text));
   });
 
-  const importCard = el("section", { class: "card stack" },
-    el("h2", { text: t.importTitle }),
+  const importCard = panel(t.importTitle,
     el("p", { class: "muted", text: t.importText }),
     el("div", { class: "field" }, el("label", { text: t.chooseFile, attrs: { for: inputId } }), input),
     preview,
   );
 
   return el("div", { class: "stack" },
-    el("h2", { text: t.title }),
-    el("section", { class: "card" }, el("h2", { text: t.localTitle }), el("p", { text: t.localText })),
-    exportCard,
-    importCard,
+    pageHead(t.title, null),
+    el("section", { class: "card highlight" }, el("h3", { text: t.localTitle }), el("p", { text: t.localText })),
+    el("div", { class: "grid wide-grid" }, exportCard, importCard),
   );
 }
 
@@ -104,7 +102,6 @@ async function previewFor(ctx: ViewContext, db: Db, text: string): Promise<HTMLE
 
 function validPreview(ctx: ViewContext, db: Db, backup: ParsedBackup, plan: RestorePlan): HTMLElement {
   const t = gt().backup;
-  const cell = (tag: "th" | "td", text: string, cls = "") => el(tag, { text, class: cls });
   const table = el("div", { class: "scroll" }, finishTable(el("table", { class: "table" },
     el("thead", {}, el("tr", {}, cell("th", t.section), cell("th", t.inFile, "num"), cell("th", t.onDevice, "num"))),
     el("tbody", {}, ...STORE_NAMES.map((s) => el("tr", {}, cell("th", t.sections[s]), cell("td", String(plan.incoming[s]), "num"), cell("td", String(plan.current[s]), "num")))),

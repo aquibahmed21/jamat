@@ -1,5 +1,6 @@
 import type { AmeerAppointment, AppointmentKind, Jamaat, Member } from "../model/types.ts";
 import type { ValidationIssue } from "../model/validate.ts";
+import { isPresentAt } from "./eligibility.ts";
 import { periodIssues } from "./periods.ts";
 
 // Ameer rules
@@ -11,7 +12,10 @@ import { periodIssues } from "./periods.ts";
 //    A temporary appointment may overlap a permanent one (that is its purpose).
 // 4. No appointment in effect at t means there is no Ameer at t (effectiveAmeer returns null).
 // 5. The appointee must be a member of the Jamaat and the appointment must start inside the Jamaat period.
-// 6. Appointments are history: they are listed, ordered and kept; changing the Ameer means adding a new appointment.
+// 6. A temporary appointee must be present (not absent) when it starts. A permanent Ameer may be away; a temporary
+//    appointment covers that time.
+// 7. A temporary appointment in effect can be ended early: its end becomes "now". It is never deleted by doing so.
+// 8. Appointments are history: they are listed, ordered and kept; changing the Ameer means adding a new appointment.
 type Span = Pick<AmeerAppointment, "startAt" | "endAt">;
 
 export interface EffectiveAmeer {
@@ -71,6 +75,12 @@ export function ameerSegments(appointments: readonly AmeerAppointment[], from: n
   return out;
 }
 
+/** The appointment ended at `now`, or null when it is not a temporary appointment running at that moment. */
+export function endedNow(a: AmeerAppointment, now: number): AmeerAppointment | null {
+  if (a.kind !== "temporary" || !isInEffect(a, now) || now <= a.startAt) return null;
+  return { ...a, endAt: now, updatedAt: Math.max(a.createdAt, now) };
+}
+
 /** Context rules for a new or edited appointment. `others` must exclude the appointment being edited. */
 export function appointmentConflicts(
   a: AmeerAppointment,
@@ -79,7 +89,9 @@ export function appointmentConflicts(
   members: readonly Member[],
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  if (!members.some((m) => m.id === a.memberId)) issues.push({ field: "memberId", code: "notAMember" });
+  const appointee = members.find((m) => m.id === a.memberId);
+  if (!appointee) issues.push({ field: "memberId", code: "notAMember" });
+  else if (a.kind === "temporary" && !isPresentAt(appointee, a.startAt)) issues.push({ field: "memberId", code: "notEligible" });
   issues.push(...periodIssues("startAt", a.startAt, "endAt", a.endAt, jamaat));
   if (others.some((o) => o.kind === a.kind && periodsOverlap(o, a))) issues.push({ field: "startAt", code: "overlap" });
   return issues;

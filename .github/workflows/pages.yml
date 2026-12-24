@@ -24,8 +24,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # Build-time only: the compiler is not shipped with the app.
-      - run: npm install --global typescript@5.9.2
+      # Build-time only: the pinned compiler from the lockfile. Nothing from node_modules is shipped.
+      - run: npm ci
       - run: npm run typecheck
       - run: npm run check:text
       - run: npm test
@@ -36,7 +36,8 @@ jobs:
         with:
           path: dist
 
-  # Browser checks run alongside the deploy and never block it (headless Chrome can be flaky on shared runners).
+  # Browser checks run alongside the deploy and never block it: they have not yet been shown to be stable on shared
+  # runners. Make this job blocking once it has stayed green for several runs.
   ui-checks:
     needs: build
     runs-on: ubuntu-latest
@@ -46,7 +47,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install --global typescript@5.9.2
+      - run: npm ci
       - run: npm run build
       - run: npm run smoke:ui
       - run: AUDIT_QUICK=1 npm run audit:ui
