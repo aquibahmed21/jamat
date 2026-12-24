@@ -10,6 +10,6 @@ The original Task 1 plan (assumptions, risks, architecture) was followed. Status
 | 17 | Final verification and deployment guide: see `README.md` |
 | 18-23 | Implemented: three languages with right-to-left, new design, per-day programme and templates, Ameer and visit follow-ups, statements, time away, integrity fixes (schema 4) |
 | 24 | Implemented: screens loaded on demand; measurements in `docs/PERF.md` (throttled desktop, no real phone) |
-| 25 | Partly done: pinned compiler and lockfile, checklist in `docs/RELEASE.md`. **Not committed, not deployed, live site not verified** |
+| 25 | Partly done: pinned compiler and lockfile, checklist in `docs/RELEASE.md`. deployed 2026-12-24 (commit e17b930) and checked with `npm run verify:live`. Manual device checks still open |
 
 Architecture, commands and deployment steps are documented in `README.md`; audit findings and residual risks in `docs/AUDIT.md`.

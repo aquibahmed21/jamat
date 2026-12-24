@@ -812,7 +812,7 @@ is closed. Update this table when a gap is closed or a new one is found.
   Build depends on a global `tsc`; no lockfile               Task 25          Closed
   Browser smoke/audit are advisory in CI                     Task 25          Accepted: reason in the workflow
   Manual device checks and translation review not done       Task 25          Open: `docs/RELEASE.md`
-  Latest build not yet deployed and verified live            Task 25          Open
+  Latest build not yet deployed and verified live            Task 25          Closed: e17b930 verified
 
 Accepted (out of scope unless explicitly requested): encrypted
 backups, user accounts, cloud sync, any backend, and HTTP security
