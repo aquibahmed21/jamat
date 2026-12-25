@@ -21,6 +21,10 @@ export function formatDay(day: string): string {
   return dateFormat("day", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(dayTime(day));
 }
 
+export function formatWeekday(day: string): string {
+  return dateFormat("weekday", { weekday: "short" }).format(dayTime(day));
+}
+
 export const money = (paise: number): string => isolate(formatPaise(paise, gt().currencySymbol));
 
 export function compareNames(a: string, b: string): number {

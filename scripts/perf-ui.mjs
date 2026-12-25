@@ -54,7 +54,7 @@ for (const route of ["#/", "#/members", "#/expenses", "#/expenses/balances", "#/
   }
   results.push([`open ${route}`, median(times)]);
 }
-await run("location.hash = '#/programme'; await w(2500)");
+await run("location.hash = '#/programme'; await w(2500); await click('Reorder')");
 const moves = [];
 for (let i = 0; i < RUNS; i++) {
   moves.push(await timed("[...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '').startsWith('Move down: ')).click()"));

@@ -18,7 +18,7 @@ const w = (ms) => new Promise((r) => setTimeout(r, ms));
 const btn = (t) => [...document.querySelectorAll('button,a')].find((b) => (b.getAttribute('aria-label') || b.textContent).trim().startsWith(t));
 const click = async (t) => { const b = btn(t); if (!b) throw new Error('no button ' + t); b.click(); await w(250); };
 const lab = (l) => [...document.querySelectorAll('label,legend')].find((x) => x.textContent.startsWith(l));
-const ctl = (l) => document.getElementById(lab(l).htmlFor);
+const ctl = (l) => { const x = lab(l); return x.htmlFor ? document.getElementById(x.htmlFor) : x.closest('fieldset'); };
 const fill = (label, v) => { const i = ctl(label); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); };
 const pick = (label, text) => fill(label, [...ctl(label).options].find((o) => o.textContent.startsWith(text)).value);
 const val = (label) => ctl(label).value;

@@ -98,6 +98,38 @@ export function selectField(opts: SelectOptions): Field {
   return wrap(sel, id, opts);
 }
 
+/**
+ * The same choice as `selectField`, shown as tappable chips (radio buttons). `input.value` and its `change` events
+ * behave like a <select>, so forms treat both alike.
+ */
+export function chipField(opts: SelectOptions): Field {
+  const id = uid("c");
+  const radios = opts.options.map((o) => {
+    const input = el("input", { class: "sr-only", attrs: { type: "radio", name: id, value: o.value } });
+    input.checked = o.value === (opts.value ?? opts.options[0]?.value);
+    return { input, node: el("label", { class: "chip-radio" }, input, el("span", { text: o.label })) };
+  });
+  const error = messageBox(id);
+  const root = el("fieldset", { class: "field group wide", attrs: { id } },
+    el("legend", { text: opts.label }),
+    el("div", { class: "chip-row wrap" }, ...radios.map((r) => r.node)),
+    error,
+  );
+  Object.defineProperty(root, "value", {
+    get: () => radios.find((r) => r.input.checked)?.input.value ?? "",
+    set: (v: string) => { for (const r of radios) r.input.checked = r.input.value === v; },
+  });
+  return {
+    root,
+    input: root as unknown as Control,
+    focus: () => (radios.find((r) => r.input.checked) ?? radios[0])?.input.focus(),
+    setError(message) {
+      error.hidden = message === null;
+      error.textContent = message ?? "";
+    },
+  };
+}
+
 /** Replaces the options of a <select>, keeping `value` selected when it is still present. */
 export function setOptions(sel: Control, options: readonly Option[], value: string): void {
   sel.replaceChildren(...options.map((o) => el("option", { text: o.label, attrs: { value: o.value } })));
@@ -112,15 +144,24 @@ export interface CheckGroup extends Errorable {
 export function checkGroup(opts: { label: string; options: readonly Option[]; selected?: readonly string[]; hint?: string }): CheckGroup {
   const id = uid("g");
   const boxes = opts.options.map((o) => {
-    const input = el("input", { attrs: { type: "checkbox", value: o.value } });
+    const input = el("input", { class: "sr-only", attrs: { type: "checkbox", value: o.value } });
     input.checked = opts.selected?.includes(o.value) ?? false;
-    return { input, node: el("label", { class: "check" }, input, el("bdi", { text: o.label })) };
+    return { input, node: el("label", { class: "chip-radio" }, input, el("bdi", { text: o.label })) };
   });
   const error = messageBox(id);
+  const all = (checked: boolean, label: string) => {
+    const b = el("button", { class: "link-btn", text: label, attrs: { type: "button" } });
+    b.addEventListener("click", () => {
+      for (const x of boxes) x.input.checked = checked;
+      b.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    return b;
+  };
   const root = el("fieldset", { class: "field group wide" },
     el("legend", { text: opts.label }),
     opts.hint ? el("div", { class: "hint", text: opts.hint }) : null,
-    el("div", { class: "checks" }, ...boxes.map((b) => b.node)),
+    boxes.length > 3 ? el("div", { class: "group-tools" }, all(true, gt().common.selectAll), all(false, gt().common.clear)) : null,
+    el("div", { class: "chip-row wrap" }, ...boxes.map((b) => b.node)),
     error,
   );
   return {

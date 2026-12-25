@@ -11,7 +11,7 @@ import { errorText } from "../../ui/errors.ts";
 import { field, selectField } from "../../ui/form.ts";
 import { emptyState } from "../../ui/states.ts";
 import { editor } from "../../ui/editor.ts";
-import { actionButton, addButton, badge, bdi, list, meta, onAction, row, rowActions } from "../../ui/page.ts";
+import { actionButton, addButton, avatar, badge, bdi, item, list, onAction } from "../../ui/page.ts";
 import type { ViewContext } from "../context.ts";
 import { deleteAppointment, endAppointment, saveAppointment } from "./service.ts";
 import { notify } from "../../ui/toast.ts";
@@ -53,24 +53,24 @@ export function ameerSection(
     if (ok) await run(() => endAppointment(db, a.id), c.saved);
   };
 
-  const item = (a: AmeerAppointment) => {
+  const entry = (a: AmeerAppointment) => {
     const state = isInEffect(a, now) ? (eff?.appointmentId === a.id ? "inEffect" : "past") : a.startAt > now ? "upcoming" : "past";
     const period = a.endAt === null ? fmt(t.since, { start: formatDateTime(a.startAt) })
       : fmt(c.range, { start: formatDateTime(a.startAt), end: formatDateTime(a.endAt) });
-    return row(a.id, [
-      el("strong", {}, bdi(name(a.memberId))),
-      el("div", { class: "badges" },
-        badge(kindLabel(a.kind), a.kind === "temporary" ? "warn" : "ok"),
-        badge(t[state], state === "inEffect" ? "ok" : "muted")),
-      meta(period),
-      a.reason ? meta(bdi(a.reason)) : null,
-      endedNow(a, now)
-        ? el("div", {}, actionButton("end", { label: t.endNow, iconOnly: false, variant: "secondary" }))
-        : null,
-    ], rowActions(
-      actionButton("edit", { label: `${c.edit}: ${name(a.memberId)}`, icon: "edit" }),
-      actionButton("delete", { label: `${c.delete}: ${name(a.memberId)}`, icon: "delete" }),
-    ));
+    return item({
+      id: a.id, title: name(a.memberId),
+      lines: [
+        el("span", { class: "badges" },
+          badge(kindLabel(a.kind), a.kind === "temporary" ? "warn" : "ok"),
+          badge(t[state], state === "inEffect" ? "ok" : "muted")),
+        period, a.reason ? bdi(a.reason) : null,
+      ],
+      actions: [
+        actionButton("edit", { label: `${c.edit}: ${name(a.memberId)}`, icon: "edit" }),
+        actionButton("delete", { label: `${c.delete}: ${name(a.memberId)}`, icon: "delete" }),
+      ],
+      below: [endedNow(a, now) ? actionButton("end", { label: t.endNow, iconOnly: false, variant: "secondary" }) : null],
+    });
   };
 
   // "Who is Ameer at a chosen moment?" - the same derivation the app uses everywhere.
@@ -89,15 +89,17 @@ export function ameerSection(
       el("h3", { class: "section-title", text: t.title }),
       addButton(t.add, () => (members.length === 0 ? void alertDialog(t.title, t.needMembers) : ctx.go(`${BACK}/ameer/new`))),
     ),
-    el("div", { class: "card highlight" },
-      el("div", { class: "muted small", text: t.current }),
-      el("div", { class: "big" }, eff ? bdi(`${name(eff.memberId)}${c.sep}${kindLabel(eff.kind)}`) : t.none),
+    el("div", { class: "card ameer-now" },
+      eff ? avatar(name(eff.memberId)) : null,
+      el("div", {},
+        el("div", { class: "muted small", text: t.current }),
+        el("div", { class: "big" }, eff ? bdi(`${name(eff.memberId)}${c.sep}${kindLabel(eff.kind)}`) : t.none)),
       current && !isPresentAt(current, now) ? badge(t.absentNow, "warn") : null,
     ),
     history.length === 0
       ? emptyState(t.empty, t.emptyHint, "members")
       : el("div", { class: "stack" },
-          onAction(list(history.map(item)), {
+          onAction(list(history.map(entry)), {
             edit: (id) => ctx.go(`${BACK}/ameer/edit/${id}`),
             delete: (id) => void remove(byId(id)),
             end: (id) => void end(byId(id)),

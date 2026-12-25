@@ -27,6 +27,9 @@ export async function saveJamaat(db: Db, input: unknown, isNew: boolean, expecte
     db.mulaqaat.listBy("jamaatId", v.value.id),
   ]);
   const issues = jamaatConflicts(v.value, members.items, appointments.items, meetings.items);
+  if (v.value.treasurerId !== null && !members.items.some((m) => m.id === v.value.treasurerId)) {
+    issues.push({ field: "treasurerId", code: "notAMember" });
+  }
   if (issues.length > 0) return { ok: false, issues };
   if (isNew) await db.jamaats.add(v.value);
   else await db.jamaats.update(v.value, expectedUpdatedAt);
@@ -79,7 +82,9 @@ export async function memberUsage(db: Db, memberId: string): Promise<number> {
 
 /** Refuses (DbError "inUse") when other records reference the member; set a leave time instead. */
 export async function deleteMember(db: Db, id: string): Promise<void> {
-  if ((await memberUsage(db, id)) > 0) throw new DbError("inUse", { store: "members", id });
+  const member = await db.members.get(id);
+  const jamaat = member ? await db.jamaats.get(member.jamaatId) : null;
+  if (jamaat?.treasurerId === id || (await memberUsage(db, id)) > 0) throw new DbError("inUse", { store: "members", id });
   await db.members.remove(id);
 }
 

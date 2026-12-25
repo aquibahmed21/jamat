@@ -3,7 +3,7 @@ import { fmt, gt } from "../../guitext.ts";
 import type { Jamaat, Member, ProgrammeActivity, ProgrammeTemplate, TemplateItem } from "../../model/types.ts";
 import { newId } from "../../model/id.ts";
 import { addDays, dayKey, defaultDay } from "../../domain/day.ts";
-import { findOverlaps, formatRange, formatTime, memberClashes, moveBy, moveTo, nextOrder, parseTime, STANDARD_PROGRAMME, type PresetKey } from "../../domain/timetable.ts";
+import { findOverlaps, formatTime, memberClashes, moveBy, moveTo, nextOrder, parseTime, STANDARD_PROGRAMME, type PresetKey } from "../../domain/timetable.ts";
 import { button } from "../../ui/button.ts";
 import { alertDialog, choiceDialog, confirmDialog } from "../../ui/dialog.ts";
 import { el } from "../../ui/dom.ts";
@@ -12,8 +12,9 @@ import { errorText } from "../../ui/errors.ts";
 import { checkGroup, field } from "../../ui/form.ts";
 import { listEditor } from "../../ui/listeditor.ts";
 import { emptyState } from "../../ui/states.ts";
-import { actionButton, addButton, backButton, badge, bdi, list, meta, notFound, onAction, pageHead, row, rowActions } from "../../ui/page.ts";
-import { formatDay, joinList } from "../../utils/format.ts";
+import { actionButton, addButton, backButton, badge, bdi, item, list, notFound, onAction, pageHead, tile } from "../../ui/page.ts";
+import { setDirty } from "../../ui/dirty.ts";
+import { formatDay, formatWeekday, joinList } from "../../utils/format.ts";
 import { listMembers, loadJamaat } from "../members/service.ts";
 import type { ViewContext } from "../context.ts";
 import {
@@ -26,6 +27,8 @@ import { notify } from "../../ui/toast.ts";
 const LIST = "#/programme";
 const dayHash = (date: string) => `${LIST}/day/${date}`;
 const isDay = (v: string | undefined): v is string => /^\d{4}-\d{2}-\d{2}$/.test(v ?? "");
+/** Set just before a move re-renders the day, so reorder mode stays on. */
+let reorderingOn = false;
 
 export async function renderProgramme(ctx: ViewContext): Promise<HTMLElement> {
   const t = gt().programme;
@@ -60,8 +63,10 @@ export async function renderProgramme(ctx: ViewContext): Promise<HTMLElement> {
   return timetable(ctx, db, jamaat, members, items, date, (await loadTemplates(db, jamaat.id)).items);
 }
 
-/** Previous / chosen / next day. */
-function dayPicker(ctx: ViewContext, date: string): HTMLElement {
+const MAX_STRIP_DAYS = 31;
+
+/** The Jamaat's days as chips, with previous / next / any date for the rest. */
+function dayPicker(ctx: ViewContext, jamaat: Jamaat, date: string): HTMLElement {
   const t = gt().programme;
   const input = el("input", { class: "input", attrs: { type: "date", "aria-label": t.day } });
   input.value = date;
@@ -69,9 +74,25 @@ function dayPicker(ctx: ViewContext, date: string): HTMLElement {
   const step = (label: string, icon: "prev" | "next", by: number) =>
     button({ label, icon, iconOnly: true, onClick: () => ctx.go(dayHash(addDays(date, by))) });
   const today = dayKey(Date.now());
-  return el("div", { class: "daybar" },
-    step(t.prevDay, "prev", -1), input, step(t.nextDay, "next", 1),
-    date === today ? null : button({ label: t.today, onClick: () => ctx.go(dayHash(today)) }),
+
+  const days: string[] = [];
+  const last = jamaat.endAt === null ? addDays(today, 3) : dayKey(jamaat.endAt - 1);
+  for (let d = dayKey(jamaat.startAt); d <= last && days.length < MAX_STRIP_DAYS; d = addDays(d, 1)) days.push(d);
+  const strip = el("div", { class: "day-strip", attrs: { role: "group", "aria-label": t.days } },
+    ...days.map((d) => {
+      const b = el("button", { class: d === today ? "day-chip today" : "day-chip", attrs: { type: "button", "aria-pressed": String(d === date) } },
+        el("span", { text: formatWeekday(d) }), el("strong", { text: String(Number(d.slice(8))) }));
+      b.setAttribute("aria-label", formatDay(d));
+      b.addEventListener("click", () => ctx.go(dayHash(d)));
+      return b;
+    }));
+  queueMicrotask(() => strip.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "center", block: "nearest" }));
+
+  return el("div", { class: "stack day-picker" },
+    strip,
+    el("div", { class: "daybar" },
+      step(t.prevDay, "prev", -1), input, step(t.nextDay, "next", 1),
+      date === today ? null : button({ label: t.today, onClick: () => ctx.go(dayHash(today)) })),
   );
 }
 
@@ -117,55 +138,48 @@ function timetable(
         }
       }
     } catch (e) { await alertDialog(t.title, errorText(e)); }
+    reorderingOn = control !== undefined;
     ctx.refresh();
   };
 
-  const remove = async (a: ProgrammeActivity) => {
-    const ok = await confirmDialog({
-      title: t.deleteTitle, message: fmt(t.deleteText, { title: a.title }), confirmLabel: c.delete, destructive: true,
-    });
-    if (!ok) return;
-    try { await deleteActivity(db, a.id); notify(c.deleted); } catch (e) { await alertDialog(t.title, errorText(e)); }
-    ctx.refresh();
-  };
-
-  const item = (a: ProgrammeActivity, index: number): HTMLElement => {
+  const now = new Date();
+  const nowMin = date === dayKey(now.getTime()) ? now.getHours() * 60 + now.getMinutes() : -1;
+  const entry = (a: ProgrammeActivity, index: number): HTMLElement => {
     const other = overlapping(a.id);
+    const live = a.endMin !== null && a.startMin <= nowMin && nowMin < a.endMin;
     const move = (control: "moveUp" | "moveDown", icon: "up" | "down", off: boolean) => {
       const b = actionButton(control, { label: `${c[control]}: ${a.title}`, icon });
       b.disabled = off;
       return b;
     };
-    const li = row(a.id, [
-      el("div", { class: "time", text: formatRange(a), attrs: { dir: "ltr" } }),
-      el("div", { class: "activity" },
-        el("strong", {}, bdi(a.title)),
-        a.location || a.responsibleIds.length > 0
-          ? meta(joinList([a.location, ...a.responsibleIds.map(name)].filter(Boolean)))
-          : null,
-        other.length > 0
-          ? el("div", { class: "badges" }, badge(fmt(t.overlapsWith, { names: joinList(other.map(title)) }), "warn"))
-          : null),
-    ], rowActions(
-      move("moveUp", "up", index === 0),
-      move("moveDown", "down", index === items.length - 1),
-      actionButton("edit", { label: `${c.edit}: ${a.title}`, icon: "edit" }),
-      actionButton("delete", { label: `${c.delete}: ${a.title}`, icon: "delete" }),
-    ));
-    li.classList.add("slot");
+    const lines = [a.location, ...a.responsibleIds.map(name)].filter(Boolean);
+    const li = el("li", { class: live ? "item slot live" : "item slot", attrs: { "data-id": a.id } },
+      el("a", { class: "item-main", attrs: { href: `${LIST}/edit/${a.id}` } },
+        el("span", { class: "time", attrs: { dir: "ltr" } },
+          el("strong", { text: formatTime(a.startMin) }),
+          a.endMin === null ? null : el("span", { text: formatTime(a.endMin) })),
+        el("span", { class: "item-body" },
+          el("span", { class: "item-title" }, bdi(a.title), live ? badge(t.nowBadge, "ok") : null),
+          lines.length > 0 ? el("span", { class: "item-line", text: joinList(lines) }) : null,
+          other.length > 0
+            ? el("span", { class: "item-line" }, badge(fmt(t.overlapsWith, { names: joinList(other.map(title)) }), "warn"))
+            : null)),
+      el("div", { class: "item-actions reorder" },
+        move("moveUp", "up", index === 0),
+        move("moveDown", "down", index === items.length - 1)),
+    );
     li.draggable = true;
     return li;
   };
 
   const byId = (id: string) => items.find((a) => a.id === id)!;
   const timeline = () => {
-    const ul = list(items.map(item));
+    const ul = list(items.map(entry));
+    ul.classList.add("timetable");
     ul.setAttribute("data-timetable", "");
     onAction(ul, {
       moveUp: (id) => void persist(moveBy(items, id, -1), byId(id), "moveUp"),
       moveDown: (id) => void persist(moveBy(items, id, 1), byId(id), "moveDown"),
-      edit: (id) => ctx.go(`${LIST}/edit/${id}`),
-      delete: (id) => void remove(byId(id)),
     });
     dragToReorder(ul, items, (ordered, moved) => void persist(ordered, moved));
     return ul;
@@ -181,21 +195,22 @@ function timetable(
     ctx.refresh();
   };
 
-  const picker = el("select", { class: "select", attrs: { "aria-label": t.templates } },
-    ...templates.map((x) => el("option", { text: x.name, attrs: { value: x.id } })));
-  const tools = el("div", { class: "toolbar" },
-    templates.length === 0 ? null : el("div", { class: "inline" }, picker, button({
-      label: t.apply, icon: "copy",
-      onClick: async () => {
-        const chosen = templates.find((x) => x.id === picker.value);
-        if (chosen && await apply(db, chosen, date, items.length)) ctx.refresh();
-      },
-    })),
-    el("div", { class: "inline" },
-      items.length === 0 ? null : button({ label: t.saveAsTemplate, icon: "copy", variant: "ghost", onClick: () => ctx.go(`${LIST}/templates/new/${date}`) }),
-      templates.length === 0 ? null : button({ label: t.templates, icon: "programme", variant: "ghost", onClick: () => ctx.go(`${LIST}/templates`) }),
-    ),
-  );
+  /** Templates and the standard list, in one sheet instead of a row of controls above the day. */
+  const tools = async () => {
+    const picked = await choiceDialog<string>(t.tools, undefined, [
+      ...templates.map((x) => ({ value: `apply:${x.id}`, label: fmt(t.useTemplate, { name: x.name }), variant: "secondary" as const })),
+      ...(items.length > 0 ? [{ value: "save", label: t.saveAsTemplate, variant: "secondary" as const }] : []),
+      ...(templates.length > 0 ? [{ value: "manage", label: t.templates, variant: "secondary" as const }] : []),
+      { value: "standard", label: t.addStandard, variant: "secondary" },
+    ]);
+    if (picked === "save") ctx.go(`${LIST}/templates/new/${date}`);
+    else if (picked === "manage") ctx.go(`${LIST}/templates`);
+    else if (picked === "standard") await addStandard();
+    else if (picked) {
+      const chosen = templates.find((x) => `apply:${x.id}` === picked);
+      if (chosen && await apply(db, chosen, date, items.length)) ctx.refresh();
+    }
+  };
 
   const warnings = [
     ...(overlaps.length > 0 ? [fmt(t.overlapSummary, { n: overlaps.length })] : []),
@@ -207,16 +222,34 @@ function timetable(
     body = emptyState(t.emptyTitle, t.emptyHint, "programme");
     body.append(button({ label: t.addStandard, icon: "plus", onClick: () => void addStandard() }));
   } else {
-    body = el("div", { class: "stack" }, timeline(), el("p", { class: "muted small", text: t.dragHint }));
+    body = timeline();
   }
 
-  return el("div", { class: "stack" },
-    pageHead(t.title, formatDay(date), dayPicker(ctx, date), addButton(t.add, () => ctx.go(`${LIST}/new/${date}`))),
-    tools,
+  // Move Up / Move Down appear only while reordering, so the day reads as a timetable the rest of the time.
+  const page = el("div", { class: "stack narrow programme" });
+  const reorder = button({ label: t.reorder, icon: "sort", onClick: () => {
+    const on = page.classList.toggle("reordering");
+    reorder.setAttribute("aria-pressed", String(on));
+    reorder.querySelector("span")!.textContent = on ? t.reorderDone : t.reorder;
+    hint.hidden = !on;
+  } });
+  reorder.setAttribute("aria-pressed", "false");
+  const hint = el("p", { class: "muted small", text: t.dragHint });
+  hint.hidden = true;
+  if (reorderingOn) { reorderingOn = false; queueMicrotask(() => reorder.click()); }
+
+  page.append(...[
+    pageHead(t.title, formatDay(date), addButton(t.add, () => ctx.go(`${LIST}/new/${date}`))),
+    dayPicker(ctx, jamaat, date),
+    el("div", { class: "toolbar" },
+      items.length > 1 ? reorder : el("span"),
+      button({ label: t.tools, icon: "copy", variant: "ghost", onClick: () => void tools() })),
+    hint,
     warnings.length === 0 ? null
       : el("ul", { class: "notice", attrs: { role: "status" } }, ...warnings.map((w) => el("li", { text: w }))),
     body,
-  );
+  ].filter((n): n is HTMLElement => n !== null));
+  return page;
 }
 
 /** Pointer drag-and-drop, delegated to the list. Move Up / Move Down are the keyboard and touch alternative. */
@@ -278,9 +311,21 @@ function activityForm(
   };
   const id = current?.id ?? newId();
   const createdAt = current?.createdAt ?? Date.now();
+  const remove = async () => {
+    const c = gt().common;
+    const ok = await confirmDialog({
+      title: t.deleteTitle, message: fmt(t.deleteText, { title: current!.title }), confirmLabel: c.delete, destructive: true,
+    });
+    if (!ok) return;
+    try { await deleteActivity(db, current!.id); setDirty(false); notify(c.deleted); ctx.go(dayHash(date)); }
+    catch (e) { await alertDialog(t.title, errorText(e)); }
+  };
   return editor({
     title: current ? t.edit : t.add,
     fields, back: dayHash(date), go: ctx.go,
+    extra: [current
+      ? el("div", { class: "wide danger-zone" }, button({ label: `${gt().common.delete}: ${current.title}`, icon: "delete", variant: "ghost", onClick: () => void remove() }))
+      : null],
     build: () => ({
       id, jamaatId: jamaat.id,
       date: fields.date.input.value,
@@ -319,17 +364,15 @@ function templateList(ctx: ViewContext, db: Db, templates: ProgrammeTemplate[]):
     try { await deleteTemplate(db, id); notify(c.deleted); } catch (e) { await alertDialog(t.title, errorText(e)); }
     ctx.refresh();
   };
-  return el("div", { class: "stack" },
+  return el("div", { class: "stack narrow" },
     pageHead(t.templates, null, backButton(t.backToDay, () => ctx.go(LIST))),
     templates.length === 0
       ? emptyState(t.noTemplatesTitle, t.noTemplatesHint, "programme")
-      : onAction(list(templates.map((x) => row(x.id, [
-          el("strong", {}, bdi(x.name)),
-          meta(fmt(t.itemCount, { n: x.items.length })),
-        ], rowActions(
-          actionButton("edit", { label: `${c.edit}: ${x.name}`, icon: "edit" }),
-          actionButton("delete", { label: `${c.delete}: ${x.name}`, icon: "delete" }),
-        ))), "cards"), { edit: (id) => ctx.go(`${LIST}/templates/edit/${id}`), delete: (id) => void remove(id) }),
+      : onAction(list(templates.map((x) => item({
+          id: x.id, href: `${LIST}/templates/edit/${x.id}`, leading: tile("programme", 0), title: x.name,
+          lines: [fmt(t.itemCount, { n: x.items.length })],
+          actions: [actionButton("delete", { label: `${c.delete}: ${x.name}`, icon: "delete" })],
+        }))), { delete: (id) => void remove(id) }),
   );
 }
 

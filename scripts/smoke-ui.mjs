@@ -13,7 +13,7 @@ process.on("exit", () => browser.close());
 let pass = 0;
 const failures = [];
 const chk = (name, ok, extra = "") => {
-  if (ok) pass++; else failures.push(`${name}${extra ? "  -> " + String(extra).slice(0, 240) : ""}`);
+  if (ok) pass++; else failures.push(`${name}${extra ? "  -> " + String(extra).replace(/\s+/g, " ").slice(0, 900) : ""}`);
   console.log(`${ok ? "PASS" : "FAIL"} ${name}`);
 };
 const save = "await click('Save'); await w(900)";
@@ -22,6 +22,10 @@ const press = async (key, code = key, vk = 9, text = undefined) => {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
   await sleep(120);
 };
+
+/** Opens a list row by its title, as a tap would. */
+const open = (title) => run(`const a = [...document.querySelectorAll('a.item-main')].find((x) => x.querySelector('.item-title').textContent === '${title}'); if (!a) throw new Error('no row ${title}'); a.click(); await w(500)`);
+const sheet = async (choice) => { await run(`await click('Templates'); await w(300); await dialogButton('${choice}'); await w(500)`); };
 
 // ---- Jamaat and members -------------------------------------------------------------------------------------------
 await browser.fresh("#/");
@@ -78,15 +82,18 @@ chk("temporary Ameer overrides the permanent one; history kept", t.includes("Bet
 // ---- Expenses, allocation, ledger ----------------------------------------------------------------------------------
 await browser.go("#/expenses/new");
 await run(`fill('Description', 'Dinner'); fill('Amount', '100.00'); ${save}`);
-await run("[...document.querySelectorAll('a.row-title')].find((a) => a.textContent === 'Dinner').click(); await w(500)");
+await open("Dinner");
 t = await run("return txt()");
-chk("allocation breakdown: 3334/3333/3333 with a checkable line", t.includes("₹33.34") && t.includes("10000*1 = 3333*3 + 1 (+1)"), t);
+chk("allocation breakdown: 3334/3333/3333", t.includes("₹33.34"), t);
+t = await run("document.querySelector('details.calc summary').click(); await w(200); const table = document.querySelector('details.calc table'); return { txt: txt(), head: table.querySelector('caption')?.textContent + '|' + table.querySelector('thead th')?.getAttribute('scope') }");
+chk("the calculation can be opened and checked by hand", t.txt.includes("10000*1 = 3333*3 + 1 (+1)"), t.txt);
+chk("data tables have a caption and header scopes", t.head === "Allocation|col", t.head);
 t = await run("return { inputmode: (await (async () => { await click('Back to list'); await click('Add expense'); await w(250); return ctl('Amount').getAttribute('inputmode'); })()), hidden: getComputedStyle(lab('Split by').parentElement).display }");
 chk("amount field asks for a decimal keypad; hidden fields really are hidden", t.inputmode === "decimal" && t.hidden === "none", JSON.stringify(t));
 await run("await cancelForm()");
 // transport: vehicle and fuel are recorded and shown
 await run(`await click('Add expense'); await w(250); fill('Category', 'transport'); await w(100); fill('Description', 'Bike fuel'); fill('Amount', '90'); fill('Vehicle', 'bike'); fill('Cost of', 'fuel'); check('Participants', ['Alpha', 'Beta']); ${save}`);
-await run("[...document.querySelectorAll('a.row-title')].find((a) => a.textContent === 'Bike fuel').click(); await w(500)");
+await open("Bike fuel");
 t = await run("return txt()");
 chk("transport expense records vehicle and fuel and splits among passengers", t.includes("Vehicle") && t.includes("Bike") && t.includes("Fuel") && t.includes("₹45.00"), t);
 // stale edit: another tab changes the record while this form is open
@@ -106,9 +113,9 @@ await run(`fill('Amount', '60'); ${save}`);
 await run("await click('Balances'); await w(500)");
 t = await run("return txt()");
 chk("balances reconcile to zero", t.includes("All balances add up to zero."), t);
-t = await run("return document.querySelector('table caption')?.textContent + '|' + document.querySelector('thead th')?.getAttribute('scope')");
-chk("data tables have a caption and header scopes", t === "Balances|col", t);
-await run("await click('Back to list'); await w(300); await click('Delete: Refund'); await w(300)");
+await run("await click('Back to list'); await w(300)");
+await open("Refund");
+await run("await click('Delete'); await w(300)");
 t = await run("return { dialog: dialogText(), focus: document.activeElement.textContent }");
 chk("delete asks for confirmation with Cancel focused", !!t.dialog && t.dialog.includes("Delete record?") && t.focus === "Cancel", JSON.stringify(t));
 await run("await dialogButton('Delete'); await w(400)");
@@ -120,14 +127,15 @@ await browser.go("#/programme");
 await run("await click('Add standard list'); await w(250); await dialogButton('Add standard list'); await w(900)");
 t = await run("return document.querySelectorAll('ul[data-timetable] > li').length");
 chk("standard list adds the 22 scoped activities", t === 22, t);
-await run("const b = btn('Move down: Tahajjud'); b.focus(); b.click(); await w(1000)");
+await run("await click('Reorder'); const b = btn('Move down: Tahajjud'); b.focus(); b.click(); await w(1000)");
 t = await run("return { focus: document.activeElement.getAttribute('aria-label'), toast: document.getElementById('toast').innerText, first: document.querySelector('ul[data-timetable] li').innerText.replace(/^[^A-Za-z]+/, '').slice(0, 20) }");
 chk("Move down keeps focus on the same control and announces the move", t.focus === "Move down: Tahajjud" && t.toast.includes("Moved") && t.first.includes("Fajr"), JSON.stringify(t));
 await run(`await click('Add activity'); await w(250); fill('Activity', 'Overlap test'); fill('Start', '07:00'); fill('End', '07:30'); ${save}`);
 t = await run("return txt()");
 chk("overlapping activity is flagged, not rearranged", t.includes("Overlaps: ") && /overlapping pairs\. Nothing was changed\./.test(t), t.slice(0, 200));
 
-await run(`await click('Save day as template'); await w(300); fill('Template name', 'Weekday'); ${save}`);
+await sheet("Save day as template");
+await run(`fill('Template name', 'Weekday'); ${save}`);
 t = await run("return { txt: txt(), toast: document.getElementById('toast').innerText }");
 chk("a day can be saved as a template", t.toast.includes("Saved"), JSON.stringify(t).slice(0, 300));
 
@@ -148,25 +156,33 @@ chk("home summarises members, Ameer, money, programme and places", t.includes("3
 
 // ---- Follow-up screens: template apply, absences, statement, Ameer lookup and End now, planned visit ------------------
 await browser.go("#/programme");
-await run("await w(400); await click('Apply'); await w(400)");
+await run("await w(400)");
+await sheet("Apply “Weekday”");
 t = await run("return dialogText()");
 chk("applying a template to a filled day asks: replace, append or cancel", !!t && t.includes("Replace") && t.includes("Append") && t.includes("Cancel"), t);
 await run("await dialogButton('Cancel'); await w(300)");
 t = await run("return document.querySelectorAll('ul[data-timetable] > li').length");
 chk("cancelling the apply leaves the day unchanged", t === 23, t);
-await run("await click('Apply'); await w(400); await dialogButton('Replace'); await w(900)");
+await sheet("Apply “Weekday”");
+await run("await dialogButton('Replace'); await w(900)");
 t = await run("return document.querySelectorAll('ul[data-timetable] > li').length");
 chk("replace installs exactly the template's activities", t === 23, t);
 await browser.go("#/members");
-await run("await w(400); await click('Edit: Gamma'); await w(400); await click('Add time away'); await w(200)");
+await run("await w(400)");
+await open("Gamma");
+await run("await click('Edit: Gamma'); await w(400); await click('Add time away'); await w(200)");
 const away = (from, to) => run(`const set = (i, v) => { const x = document.querySelectorAll('[data-stateful] input[type=datetime-local]')[i]; x.value = v; x.dispatchEvent(new Event('input', { bubbles: true })); }; set(0, local(${from})); set(1, local(${to})); ${save}`);
 await away("Date.now() - 1800e3", "Date.now() + 1800e3");
 t = await run("return { hash: location.hash, txt: txt() }");
 chk("time away covering a recorded expense's split is refused", t.hash.startsWith("#/members/edit/"), t.txt.slice(0, 400));
 await away("Date.now() - 40 * 3600e3", "Date.now() - 38 * 3600e3");
 t = await run("return { hash: location.hash, txt: txt() }");
-chk("an earlier time away is saved and shown on the member", t.hash === "#/members" && t.txt.includes("Away "), t.txt.slice(0, 500));
-await run("await click('Statement: Alpha'); await w(500)");
+const saved = t.hash === "#/members";
+await open("Gamma");
+t = await run("return txt()");
+chk("an earlier time away is saved and shown on the member", saved && t.includes("Away"), t.slice(0, 500));
+await browser.go("#/members");
+await open("Alpha");
 t = await run("return txt()");
 chk("member statement shows paid, share and balance", t.includes("Statement: Alpha") && t.includes("Dinner") && t.includes("Balance"), t.slice(0, 300));
 await browser.go("#/members");
@@ -184,12 +200,29 @@ await run("await click('Mark done'); await w(900)");
 t = await run("return txt()");
 chk("Mark done moves the visit out of the planned list", !t.includes("Mark done"), t.slice(0, 300));
 
+// ---- Money collected on joining ------------------------------------------------------------------------------------
+await browser.go("#/expenses/collect");
+await run("await w(300); fill('Beta', '500'); fill('Gamma', '250.50'); await click('Record amounts'); await w(1200)");
+t = await run("return { txt: txt(), dialog: dialogText() }");
+chk("different amounts are recorded per member and held by the accounts person", !t.dialog && t.txt.includes("Given so far: ₹500.00") && t.txt.includes("Given so far: ₹250.50") && t.txt.includes("Collected"), t.txt.slice(0, 500));
+await run("await w(200); fill('Alpha', '7'); fill('Money is kept by', [...ctl('Money is kept by').options].find((o) => o.textContent === 'Gamma').value); await w(900)");
+t = await run("return { keeper: ctl('Money is kept by').selectedOptions[0].textContent, typed: val('Alpha') }");
+chk("the money keeper can be changed from the Ameer to another member", t.keeper === "Gamma" && t.typed === "7", JSON.stringify(t));
+await browser.go("#/members/new");
+t = await run("return dialogText()");
+chk("leaving with an amount typed but not recorded asks first", !!t && t.includes("Discard changes?"), t);
+await run("await dialogButton('Discard'); await w(600)");
+await run(`fill('Name', 'Delta'); fill('Joined', local(Date.now() - 3600e3)); fill('Amount given on joining', '100'); ${save}`);
+await browser.go("#/expenses/collect");
+t = await run("await w(300); return txt()");
+chk("an amount typed while adding a member is recorded", t.includes("Given so far: ₹100.00"), t.slice(0, 500));
+
 // ---- Backup and restore --------------------------------------------------------------------------------------------
 await browser.go("#/backup");
 await run("window.__blobs = []; const oc = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__blobs.push(b); return oc(b); }; HTMLAnchorElement.prototype.click = function () {}; await click('Download backup'); await w(600)");
 const exported = await run("return await window.__blobs[0].text()");
 const doc = JSON.parse(exported);
-chk("export contains every kind of record", doc.app === "jamat" && doc.data.jamaats.length === 1 && doc.data.members.length === 3 && doc.data.expenses.length === 3 && doc.data.activities.length === 23 && doc.data.templates.length === 1 && doc.data.places.length === 1 && doc.data.mulaqaat.length === 2, JSON.stringify(Object.fromEntries(Object.entries(doc.data).map(([k, v]) => [k, v.length]))));
+chk("export contains every kind of record", doc.app === "jamat" && doc.data.jamaats.length === 1 && doc.data.members.length === 4 && doc.data.expenses.length === 6 && doc.data.activities.length === 23 && doc.data.templates.length === 1 && doc.data.places.length === 1 && doc.data.mulaqaat.length === 2, JSON.stringify(Object.fromEntries(Object.entries(doc.data).map(([k, v]) => [k, v.length]))));
 const feed = (text) => `const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(text)}], 'b.json')); const i = document.querySelector('input[type=file]'); i.files = dt.files; i.dispatchEvent(new Event('change')); await w(700)`;
 await run(feed(JSON.stringify({ ...doc, data: { ...doc.data, members: [{ ...doc.data.members[0], jamaatId: "ghost" }] } })));
 t = await run("return txt()");

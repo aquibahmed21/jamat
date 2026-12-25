@@ -51,7 +51,7 @@ export function restore(root: HTMLElement, snap: Snapshot): void {
     const s = snap.controls[i];
     if (!s) return;
     put(c, s);
-    if (c instanceof HTMLSelectElement || c.type === "checkbox" || c.type === "file") c.dispatchEvent(new Event("change", { bubbles: true }));
+    if (c instanceof HTMLSelectElement || c.type === "checkbox" || (c.type === "radio" && s.checked) || c.type === "file") c.dispatchEvent(new Event("change", { bubbles: true }));
   });
   list.forEach((c, i) => { const s = snap.controls[i]; if (s && c.type !== "file") put(c, s); });
   const target = focusables(root)[snap.focus];

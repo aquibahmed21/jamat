@@ -41,6 +41,8 @@ export interface Jamaat extends Stamps {
   startAt: number;
   endAt: number | null;
   notes: string;
+  /** Member who keeps the common money; null = whoever is Ameer. */
+  treasurerId: string | null;
 }
 
 /** A temporary absence inside a member's stay, half-open [from, to). */

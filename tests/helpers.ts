@@ -4,7 +4,7 @@ export const HOUR = 3_600_000;
 
 const stamps = { createdAt: T0, updatedAt: T0 };
 
-export const jamaat = () => ({ id: "j1", name: "Test Jamaat", startAt: T0, endAt: null, notes: "", ...stamps });
+export const jamaat = () => ({ id: "j1", name: "Test Jamaat", startAt: T0, endAt: null, notes: "", treasurerId: null, ...stamps });
 export const member = () => ({ id: "m1", jamaatId: "j1", name: "Member One", phone: "+91 90000 00000", joinAt: T0, leaveAt: null, absences: [], notes: "", ...stamps });
 export const appointment = () => ({ id: "a1", jamaatId: "j1", memberId: "m1", kind: "permanent", startAt: T0, endAt: null, reason: "", ...stamps });
 export const expense = () => ({

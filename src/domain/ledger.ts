@@ -15,7 +15,7 @@ import { allocateExpense, isAllocatable } from "./allocation.ts";
 //                  all refunds of one advance together may not exceed the advance.
 //   reimbursement  links a member-paid shared cost; it must go to that payer; all reimbursements of one cost together may
 //                  not exceed what the other members owe the payer (amount minus the payer's own share).
-//   settlement     member -> member; may not exceed what the payer owes nor what the receiver is owed
+//   settlement     member -> member, or fund -> member (left-over money going back); may not exceed what the payer owes nor what the receiver is owed
 //                  (balances taken from all non-settlement records; settlements applied in date order).
 //   Records are never rewritten silently: every change is audited (see features/expenses/service.ts).
 
@@ -130,8 +130,8 @@ export function findProblems(expenses: readonly Expense[], members: readonly Mem
   const bal = computeBalances(expenses.filter((e) => e.category !== "settlement"), members);
   for (const e of sorted) {
     if (e.category !== "settlement") continue;
-    if (e.payerId === null || e.counterpartyId === null) { add(e, "linkInvalid"); continue; }
-    const debt = Math.max(0, -(bal.get(e.payerId) ?? 0));
+    if (e.counterpartyId === null) { add(e, "linkInvalid"); continue; }
+    const debt = Math.max(0, -(bal.get(acct(e.payerId)) ?? 0));
     const credit = Math.max(0, bal.get(e.counterpartyId) ?? 0);
     if (e.amountPaise > debt || e.amountPaise > credit) add(e, "overSettle");
     post(bal, entriesFor(e, members) ?? []);

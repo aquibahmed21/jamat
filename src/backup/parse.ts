@@ -130,6 +130,7 @@ export function parseBackup(text: string): ParseResult {
   const need = (store: string, id: string, field: string, set: Set<string>, ref: string | null) => {
     if (ref !== null && !set.has(ref)) add({ code: "danglingReference", store, id, field });
   };
+  for (const j of records.jamaats) need("jamaats", j.id, "treasurerId", sets.members, j.treasurerId);
   for (const m of records.members) need("members", m.id, "jamaatId", sets.jamaats, m.jamaatId);
   for (const a of records.appointments) {
     need("appointments", a.id, "jamaatId", sets.jamaats, a.jamaatId);

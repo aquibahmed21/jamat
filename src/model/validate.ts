@@ -207,6 +207,7 @@ export function validateJamaat(input: unknown): Result<Jamaat> {
     startAt: r.ts("startAt"),
     endAt: r.optTs("endAt"),
     notes: r.text("notes", 1000),
+    treasurerId: r.optId("treasurerId"),
     ...r.stamps(),
   };
   r.cross(() => {
@@ -290,7 +291,8 @@ export function validateExpense(input: unknown): Result<Expense> {
     }
     if (!transfer && v.counterpartyId !== null) r.fail("counterpartyId", "invalidCombo");
     if (transfer && v.participantIds.length > 0) r.fail("participantIds", "invalidCombo");
-    if ((v.category === "contribution" || v.category === "advance" || v.category === "settlement") && v.paymentSource !== "member") {
+    // A settlement may also come from the fund: that is how left-over money goes back to members.
+    if ((v.category === "contribution" || v.category === "advance") && v.paymentSource !== "member") {
       r.fail("paymentSource", "invalidCombo");
     }
     if (v.category === "settlement" && v.counterpartyId === null) r.fail("counterpartyId", "required");

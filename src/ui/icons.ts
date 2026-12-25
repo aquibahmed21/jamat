@@ -23,6 +23,15 @@ const PATHS = {
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   statement: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5",
   map: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
+  phone: "M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A15 15 0 013 6a2 2 0 012-2z",
+  search: "M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4",
+  food: "M7 3v8M4 3v5a3 3 0 006 0V3M7 11v10M17 3c-2 1-3 4-3 8h3v10",
+  car: "M4 16v-4l2-5h12l2 5v4zM4 12h16M7 16v3M17 16v3",
+  gift: "M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-2-4-7-4-5 0M12 7c2-4 7-4 5 0",
+  swap: "M4 8h14l-4-4M20 16H6l4 4",
+  sort: "M8 4v16M8 4L4 8M8 4l4 4M16 20V4M16 20l-4-4M16 20l4-4",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  clock: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 3",
   language: "M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
 } as const;
 

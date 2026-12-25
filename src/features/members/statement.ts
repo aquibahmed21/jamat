@@ -1,43 +1,74 @@
+// A member's page: who they are, their attendance and every record that involves their money.
 import { fmt, gt } from "../../guitext.ts";
-import type { Expense, Member } from "../../model/types.ts";
+import type { Jamaat, Expense, Member } from "../../model/types.ts";
+import { attendanceStatus, isAwayAt, isPresentAt } from "../../domain/eligibility.ts";
 import { memberStatement } from "../../domain/statement.ts";
+import { telHref } from "../../domain/places.ts";
+import { button } from "../../ui/button.ts";
 import { el } from "../../ui/dom.ts";
 import { emptyState } from "../../ui/states.ts";
-import { backButton, bdi, cell, pageHead } from "../../ui/page.ts";
-import { finishTable } from "../../ui/table.ts";
-import { formatDateTime, money } from "../../utils/format.ts";
+import { avatar, backButton, badge, bdi, item, linkButton, list, section, stat } from "../../ui/page.ts";
+import { formatDateTime, joinDot, money } from "../../utils/format.ts";
 import type { ViewContext } from "../context.ts";
 
 /** One stat tile (label over a large number), shared with Home. */
-export function stat(label: string, value: string): HTMLElement {
-  return el("div", { class: "stat" }, el("dt", { text: label }), el("dd", {}, bdi(value)));
+export function presenceBadges(m: Member, jamaat: Jamaat, now: number, exceptionsOnly = false): HTMLElement {
+  const t = gt().members;
+  const st = attendanceStatus(m, jamaat);
+  const state = isPresentAt(m, now) ? badge(t.present, "ok")
+    : isAwayAt(m, now) ? badge(t.away, "warn")
+    : badge(m.joinAt > now ? t.notYet : t.left, "muted");
+  return el("span", { class: "badges" }, exceptionsOnly && isPresentAt(m, now) ? null : state, st.late ? badge(t.late, "muted") : null, st.early ? badge(t.early, "muted") : null);
 }
 
-export function statementView(ctx: ViewContext, member: Member, members: Member[], expenses: Expense[]): HTMLElement {
+export function statementView(
+  ctx: ViewContext, jamaat: Jamaat, member: Member, members: Member[], expenses: Expense[], remove: () => void,
+): HTMLElement {
   const t = gt().statement;
+  const m = gt().members;
+  const c = gt().common;
   const lg = gt().ledger;
   const s = memberStatement(member.id, expenses, members);
   const status = s.balancePaise > 0 ? lg.owed : s.balancePaise < 0 ? lg.owes : lg.settled;
-  const table = el("table", { class: "table" },
-    el("thead", {}, el("tr", {},
-      cell("th", t.record), cell("th", t.paid, "num"), cell("th", t.share, "num"), cell("th", t.received, "num"), cell("th", t.net, "num"))),
-    el("tbody", {}, ...s.lines.map((l) => el("tr", {},
-      el("th", {},
-        el("a", { attrs: { href: `#/expenses/view/${l.expense.id}` } }, bdi(l.expense.description)),
-        el("div", { class: "muted small", text: formatDateTime(l.expense.date) })),
-      cell("td", money(l.paidPaise), "num"), cell("td", money(l.sharePaise), "num"),
-      cell("td", money(l.receivedPaise), "num"), cell("td", money(l.netPaise), "num")))),
-    el("tfoot", {}, el("tr", {},
-      cell("th", lg.total), cell("td", money(s.paidPaise), "num"), cell("td", money(s.sharePaise), "num"),
-      cell("td", money(s.receivedPaise), "num"), cell("td", money(s.balancePaise), "num"))),
-  );
-  return el("div", { class: "stack" },
-    pageHead(fmt(t.title, { name: member.name }), status, backButton(gt().common.back, () => ctx.go("#/members"))),
-    el("dl", { class: "stats" },
-      stat(t.paid, money(s.paidPaise)), stat(t.share, money(s.sharePaise)),
-      stat(t.received, money(s.receivedPaise)), stat(t.balance, money(s.balancePaise))),
-    s.lines.length === 0
-      ? emptyState(t.empty, undefined, "statement")
-      : el("div", { class: "card scroll" }, finishTable(table, fmt(t.title, { name: member.name }))),
+  const tel = telHref(member.phone);
+  const stamp = (label: string, value: string) => [el("dt", { text: label }), el("dd", {}, bdi(value))];
+
+  return el("div", { class: "stack narrow" },
+    el("header", { class: "profile card" },
+      backButton(c.back, () => ctx.go("#/members")),
+      avatar(member.name),
+      el("div", { class: "profile-name" },
+        el("h2", {}, bdi(member.name)),
+        presenceBadges(member, jamaat, Date.now()),
+        member.phone ? el("p", { class: "muted", text: member.phone, attrs: { dir: "ltr" } }) : null),
+      el("div", { class: "profile-actions" },
+        tel ? linkButton(c.call, tel, "phone") : null,
+        linkButton(gt().collect.action, "#/expenses/collect", "wallet")),
+      el("div", { class: "profile-tools" },
+        button({ label: `${c.edit}: ${member.name}`, icon: "edit", iconOnly: true, onClick: () => ctx.go(`#/members/edit/${member.id}`) }),
+        button({ label: `${c.delete}: ${member.name}`, icon: "delete", iconOnly: true, onClick: remove })),
+    ),
+    el("div", { class: `balance card ${s.balancePaise < 0 ? "neg" : "pos"}` },
+      el("p", { class: "muted small", text: joinDot(t.balance, status) }),
+      el("p", { class: "money-big" }, bdi(money(Math.abs(s.balancePaise)))),
+      el("dl", { class: "stats" }, stat(t.paid, money(s.paidPaise)), stat(t.share, money(s.sharePaise)), stat(t.received, money(s.receivedPaise))),
+    ),
+    section(m.attendance,
+      el("dl", { class: "card details" },
+        ...stamp(m.joinAt, formatDateTime(member.joinAt)),
+        ...(member.leaveAt === null ? [] : stamp(m.leaveAt, formatDateTime(member.leaveAt))),
+        ...member.absences.flatMap((a) => stamp(m.away, fmt(c.range, { start: formatDateTime(a.from), end: formatDateTime(a.to) })))),
+      member.notes ? el("p", { class: "muted" }, bdi(member.notes)) : null),
+    section(fmt(t.title, { name: member.name }),
+      s.lines.length === 0
+        ? emptyState(t.empty, undefined, "statement")
+        : list([...s.lines].reverse().map((l) => item({
+            id: l.expense.id, href: `#/expenses/view/${l.expense.id}`, title: l.expense.description,
+            lines: [formatDateTime(l.expense.date), joinDot(
+              l.paidPaise ? `${t.paid} ${money(l.paidPaise)}` : "",
+              l.sharePaise ? `${t.share} ${money(l.sharePaise)}` : "",
+              l.receivedPaise ? `${t.received} ${money(l.receivedPaise)}` : "")],
+            trailing: [bdi(`${l.netPaise > 0 ? "+" : ""}${money(l.netPaise)}`, l.netPaise < 0 ? "amount neg" : "amount pos")],
+          })))),
   );
 }

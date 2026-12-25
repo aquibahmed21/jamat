@@ -14,6 +14,7 @@ import { errorText } from "../../ui/errors.ts";
 import { selectField } from "../../ui/form.ts";
 import { finishTable } from "../../ui/table.ts";
 import type { ViewContext } from "../context.ts";
+import { lastBackup, markBackup } from "./reminder.ts";
 import { pageHead, panel, cell } from "../../ui/page.ts";
 
 function sectionName(store: string): string {
@@ -40,14 +41,20 @@ export async function renderBackup(ctx: ViewContext): Promise<HTMLElement> {
   const status = el("div", { class: "stack", attrs: { "aria-live": "polite" } });
   const preview = el("div", { class: "stack" });
 
+  const lastText = () => { const at = lastBackup(); return at === null ? t.never : fmt(t.lastBackup, { when: formatDateTime(at) }); };
+  const when = el("p", { class: "muted small", text: lastText() });
+
   const exportCard = panel(t.exportTitle,
     el("p", { class: "muted", text: t.exportText }),
+    when,
     el("div", {}, button({
       label: t.exportButton, icon: "backup", variant: "primary",
       onClick: async () => {
         try {
           const out = await exportBackup(db);
           downloadText(out.filename, out.text);
+          markBackup();
+          when.textContent = lastText();
           const lines = [fmt(t.exported, { file: out.filename, n: out.recordCount })];
           if (out.skipped > 0) lines.push(fmt(t.exportSkipped, { n: out.skipped }));
           status.replaceChildren(...lines.map((l) => el("p", { class: "ok-text", text: l })));
@@ -80,7 +87,7 @@ export async function renderBackup(ctx: ViewContext): Promise<HTMLElement> {
   return el("div", { class: "stack" },
     pageHead(t.title, null),
     el("section", { class: "card highlight" }, el("h3", { text: t.localTitle }), el("p", { text: t.localText })),
-    el("div", { class: "grid wide-grid" }, exportCard, importCard),
+    el("div", { class: "grid" }, exportCard, importCard),
   );
 }
 

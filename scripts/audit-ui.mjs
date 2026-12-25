@@ -110,7 +110,7 @@ const ALL_VIEWPORTS = [
 const VIEWPORTS = QUICK ? ALL_VIEWPORTS.filter(([n]) => ["phone-320", "phone-360", "tablet-768", "laptop-1366"].includes(n)) : ALL_VIEWPORTS;
 const ROUTES = [
   "#/", "#/members", "#/members/new", "#/members/jamaat", "#/members/ameer/new", "#/expenses", "#/expenses/new", "#/expenses/view/ex1",
-  "#/expenses/balances", "#/expenses/history", "#/programme", "#/programme/new", "#/places", "#/places/new", "#/places/mulaqaat",
+  "#/expenses/balances", "#/expenses/collect", "#/expenses/history", "#/programme", "#/programme/new", "#/places", "#/places/new", "#/places/mulaqaat",
   "#/places/mulaqaat/new", "#/backup", "#/nonexistent",
   "#/members/edit/mem2", "#/members/statement/mem0", "#/programme/templates",
 ];
@@ -163,9 +163,9 @@ for (const route of ["#/", "#/members", "#/expenses/new", "#/programme"]) {
 }
 
 // ---------- dialogs: focus moves in, Esc closes, focus returns ----------
-await go("#/expenses");
-const deleteLabel = await run(`const b = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label')||'').startsWith('Delete: ')); b.focus(); b.click(); await new Promise(r=>setTimeout(r,300)); const d = document.querySelector('dialog[open]');
-  return { open: !!d, inside: !!d && d.contains(document.activeElement), labelled: !!d && !!d.getAttribute('aria-labelledby'), described: !!d && !!d.getAttribute('aria-describedby'), focus: document.activeElement.textContent, trigger: b.getAttribute('aria-label') }`);
+await go("#/expenses/view/ex1");
+const deleteLabel = await run(`const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Delete'); b.focus(); b.click(); await new Promise(r=>setTimeout(r,300)); const d = document.querySelector('dialog[open]');
+  return { open: !!d, inside: !!d && d.contains(document.activeElement), labelled: !!d && !!d.getAttribute('aria-labelledby'), described: !!d && !!d.getAttribute('aria-describedby'), focus: document.activeElement.textContent, trigger: b.textContent.trim() }`);
 if (!deleteLabel.open) issues.push({ ctx: "dialog", level: "error", rule: "dialog-open", where: "delete", msg: "confirm dialog did not open" });
 else {
   if (!deleteLabel.inside) issues.push({ ctx: "dialog", level: "error", rule: "dialog-focus", where: "delete", msg: "focus is not inside the dialog" });
@@ -173,13 +173,14 @@ else {
   if (!deleteLabel.described) issues.push({ ctx: "dialog", level: "warn", rule: "dialog-description", where: "delete", msg: "dialog message is not linked with aria-describedby" });
   if (deleteLabel.focus !== "Cancel") issues.push({ ctx: "dialog", level: "error", rule: "dialog-safe-default", where: "delete", msg: `destructive dialog focuses "${deleteLabel.focus}" instead of Cancel` });
   await press("Escape");
-  const after = await run(`return { open: !!document.querySelector('dialog[open]'), back: document.activeElement.getAttribute('aria-label') }`);
+  const after = await run(`return { open: !!document.querySelector('dialog[open]'), back: document.activeElement.textContent.trim() }`);
   if (after.open) issues.push({ ctx: "dialog", level: "error", rule: "dialog-escape", where: "delete", msg: "Escape does not close the dialog" });
   else if (after.back !== deleteLabel.trigger) issues.push({ ctx: "dialog", level: "error", rule: "dialog-return-focus", where: "delete", msg: `focus returned to ${after.back}, expected ${deleteLabel.trigger}` });
 }
 
 // ---------- interaction: keyboard reorder keeps focus; errors move focus; success is announced ----------
 await go("#/programme");
+await run(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Reorder').click(); await new Promise(r=>setTimeout(r,300))`);
 const mv = await run(`const b = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label')||'').startsWith('Move down: ')); const label = b.getAttribute('aria-label'); b.focus(); b.click(); await new Promise(r=>setTimeout(r,900)); return { label, now: document.activeElement.getAttribute('aria-label') || document.activeElement.tagName }`);
 if (mv.now !== mv.label) issues.push({ ctx: "programme", level: "error", rule: "focus-after-action", where: mv.label, msg: `focus lost after Move down (now on ${mv.now})` });
 await go("#/members/new");
